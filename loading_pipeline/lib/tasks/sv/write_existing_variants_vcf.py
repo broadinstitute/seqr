@@ -58,7 +58,7 @@ class WriteExistingVariantsVcfTask(BaseVCFTask):
         info[has_end_chrom] += ';CHR2=chr' + df.loc[has_end_chrom, 'endChrom']
         vcf_df = pd.DataFrame(
             {
-                'CHROM': 'chr' + df['chrom'],
+                '#CHROM': 'chr' + df['chrom'],
                 'POS': df['pos'],
                 'ID': df['variant_id'],
                 'REF': 'N',
@@ -69,7 +69,7 @@ class WriteExistingVariantsVcfTask(BaseVCFTask):
                 'FORMAT': 'GT',
                 'seqr_existing': '1/1',
             },
-        ).sort_values(['CHROM', 'POS'])
+        ).sort_values(['#CHROM', 'POS'])
 
         max_key = df['key_'].max() if len(df) else 0
         vcf_target = self.export_vcf(vcf_df, ['seqr_existing'], [f'##maxKey={max_key}'])

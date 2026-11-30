@@ -7,6 +7,18 @@ import pandas as pd
 from loading_pipeline.lib.misc.sv import run_command
 from loading_pipeline.lib.tasks.files import LocalizableTarget
 
+VCF_HEADER_COLS = [
+    '#CHROM',
+    'POS',
+    'ID',
+    'REF',
+    'ALT',
+    'QUAL',
+    'FILTER',
+    'INFO',
+    'FORMAT',
+]
+
 
 class BaseVCFTask(luigi.Task):
     OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = []
@@ -79,18 +91,7 @@ class BaseVCFTask(luigi.Task):
                 for field, (number, field_type) in self.FORMAT_FIELDS.items()
             ),
             '\t'.join(
-                [
-                    '#CHROM',
-                    'POS',
-                    'ID',
-                    'REF',
-                    'ALT',
-                    'QUAL',
-                    'FILTER',
-                    'INFO',
-                    'FORMAT',
-                    *sample_ids,
-                ],
+                [*VCF_HEADER_COLS, *sample_ids],
             ),
         ]
 
@@ -131,6 +132,7 @@ class BaseVCFTask(luigi.Task):
 
     def export_vcf(self, df: pd.DataFrame, sample_ids: list[str], header_rows: list[str]) -> luigi.Target:
         header = self.format_vcf_header(sample_ids, header_rows)
+        df = df[*VCF_HEADER_COLS, *sample_ids]
 
         vcf_target = luigi.LocalTarget(is_tmp=True, format=luigi.format.Nop)
         with vcf_target.open('w') as f:
