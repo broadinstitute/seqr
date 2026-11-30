@@ -301,7 +301,7 @@ class GeneInfo(LoadableModel):
         if not genes:
             return transcripts
 
-        genes_to_update = cls.objects.filter(gene_id__in=genes.keys(), gencode_release__lt=gencode_release)
+        genes_to_update = cls.objects.filter(gene_id__in=genes.keys(), gencode_release__lte=gencode_release)
         fields = set()
         symbol_changes = []
         for existing in genes_to_update:

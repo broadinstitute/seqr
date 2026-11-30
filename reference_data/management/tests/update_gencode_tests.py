@@ -239,3 +239,16 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             self.mock_open.return_value.__enter__.return_value.write.call_args.args[0],
             'gene_id,old_symbol,new_symbol\nENSG00000223972,DDX11L1,DDX11L1A',
         )
+
+    @responses.activate
+    def test_reload_current_gencode_release(self):
+        GeneInfo.objects.filter(gene_id='ENSG00000223972').update(gencode_release=39)
+        dv = DataVersions.objects.get(data_model_name='GeneInfo')
+        dv.version = '31'
+        dv.save()
+
+        call_command('update_all_reference_data')
+
+        self._has_expected_new_genes()
+        self.assertEqual(GeneInfo.objects.filter(gene_id='ENSG00000223972').count(), 1)
+        self._has_expected_new_transcripts()

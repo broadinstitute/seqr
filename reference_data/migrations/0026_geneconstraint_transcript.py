@@ -8,6 +8,8 @@ def reset_data_versions(apps, schema_editor):
     DataVersions = apps.get_model('reference_data', 'DataVersions')
     db_alias = schema_editor.connection.alias
     DataVersions.objects.using(db_alias).filter(data_model_name='GeneConstraint').delete()
+    # reload the current gencode release so existing transcripts get the canonical flag
+    DataVersions.objects.using(db_alias).filter(data_model_name='GeneInfo', version='39').update(version='31')
 
 
 class Migration(migrations.Migration):
