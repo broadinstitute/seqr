@@ -205,12 +205,11 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
     @staticmethod
     def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
-        # TODO
-        # MATEID and EVENT processing -
-        # ALT becomes <SVTYPE>
-        # REF becomes N
-        # Every INS gets END = POS
-        # BND_DEPTH becomes BND_DEPTH,MATE_BND_DEPTH
+        # TODO MATEID and EVENT processing -
+        df['REF'] = 'N'
+        df['ALT'] = '<' + df['SVTYPE'] + '>'
+        df['BND_DEPTH'] = df['BND_DEPTH'] + ',' + df['MATE_BND_DEPTH']
+        df.loc[df['SVTYPE'] == 'INS', 'END'] = df['POS']
         return super().process_vcf_df(df)
 
 
