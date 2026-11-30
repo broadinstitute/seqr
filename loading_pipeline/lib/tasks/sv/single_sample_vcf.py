@@ -227,5 +227,5 @@ class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
     @staticmethod
     def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
         df['SVTYPE'] = df['ALT'].str.strip('<>')
-        df['QUAL'] = df['QUAL'].astype(int) * 1000 / 150
+        df['QUAL'] = (df['QUAL'].astype(int) * 1000 / 150).round().astype(int)
         return super().process_vcf_df(df)
