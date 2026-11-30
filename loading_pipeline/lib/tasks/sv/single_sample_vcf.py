@@ -120,7 +120,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     def preprocess_vcf(self, input_target: luigi.LocalTarget) -> luigi.LocalTarget:
         annotated_target = luigi.LocalTarget(is_tmp=True)
         self.run_bcftools(
-            ['view', '--regions',  ','.join(CONTIGS)],
+            ['view', '--regions',  ','.join(CONTIGS), '-e', 'GT="ref"'],
             annotated_target,
             [input_target],
             output_type='v',
@@ -129,7 +129,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
 
     @staticmethod
     def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
-        # TODO make SVLEN positive on every record except BNDs
+        df['SVLEN'] = df['SVLEN'].abs()
         return df
 
     @staticmethod
@@ -211,7 +211,7 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         # REF becomes N
         # Every INS gets END = POS
         # BND_DEPTH becomes BND_DEPTH,MATE_BND_DEPTH
-        return super().process_vcf_df()
+        return super().process_vcf_df(df)
 
 
 @luigi.util.inherits(BaseSingleSampleVCFTask)
@@ -224,14 +224,8 @@ class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
     def output_suffix(self) -> str:
         return 'cnv_norm'
 
-    def preprocess_vcf(self, input_target: luigi.LocalTarget) -> luigi.LocalTarget:
-        # TODO
-        # Records with no ALT (ALT=.) are skipped silently.
-        return super().process_vcf(input_target)
-
     @staticmethod
     def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
-        # TODO
-        # Set SVTYPE from ALT (<DEL> or <DUP>)
-        # Scale QUAL scores
-        return super().process_vcf_df()
+        df['SVTYPE'] = df['ALT'].str.strip('<>')
+        df['QUAL'] = df['QUAL'].astype(int) * 1000 / 150
+        return super().process_vcf_df(df)
