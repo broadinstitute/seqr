@@ -71,19 +71,15 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     rand_id = luigi.Parameter()
 
     INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
-        'CHR2': ('1', 'String'),
-        'CPX_INTERVALS': ('.', 'String'),
-        'CPX_TYPE': ('1', 'String'),
+        'CIEND': ('2', 'Integer'),
+        'CIPOS': ('2', 'Integer'),
         'END': ('1', 'Integer'),
-        'END2': ('1', 'Integer'),
         'SVLEN': ('1', 'Integer'),
         'SVTYPE': ('1', 'String'),
     }
 
     FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         'GT': ('1', 'String'),
-        'GQ': ('1', 'Integer'),
-        'RD_CN': ('1', 'Integer'),
     }
 
     @property
@@ -134,6 +130,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     @staticmethod
     def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
         # TODO process, format info fields back?
+        #  makes SVLEN positive on every record except BNDs
         return df
 
     @staticmethod
@@ -162,10 +159,21 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
     INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         **BaseSingleSampleVCFTask.INFO_FIELDS,
+        'BND_DEPTH': ('2', 'Integer'),
+        'JUNCTION_QUAL': ('1', 'Integer'),
+        # TODO
+        'CHR2': ('1', 'String'),
+        'CPX_INTERVALS': ('.', 'String'),
+        'CPX_TYPE': ('1', 'String'),
+        'END2': ('1', 'Integer'),
     }
 
     FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         **BaseSingleSampleVCFTask.FORMAT_FIELDS,
+        'GQ': ('1', 'Integer'),
+        'VF': ('R', 'Integer'),
+        'PR': ('R', 'Integer'),
+        'SR': ('R', 'Integer'),
     }
 
     def output_suffix(self) -> str:
@@ -199,6 +207,11 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
     @staticmethod
     def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
         # TODO
+        # MATEID and EVENT processing -
+        # ALT becomes <SVTYPE>
+        # REF becomes N
+        # Every INS gets END = POS
+        # BND_DEPTH becomes BND_DEPTH,MATE_BND_DEPTH
         return super().process_vcf_df()
 
 
@@ -210,6 +223,7 @@ class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
 
     FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         **BaseSingleSampleVCFTask.FORMAT_FIELDS,
+        'CN': ('1', 'Integer'),
     }
 
     def output_suffix(self) -> str:
@@ -217,9 +231,12 @@ class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
 
     def preprocess_vcf(self, input_target: luigi.LocalTarget) -> luigi.LocalTarget:
         # TODO
+        # Records with no ALT (ALT=.) are skipped silently.
         return super().process_vcf(input_target)
 
     @staticmethod
     def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
         # TODO
+        # Set SVTYPE from ALT (<DEL> or <DUP>)
+        # Scale QUAL scores
         return super().process_vcf_df()
