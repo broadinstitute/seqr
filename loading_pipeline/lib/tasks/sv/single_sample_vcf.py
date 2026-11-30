@@ -29,17 +29,20 @@ class SingleSampleVCFTask(BaseVCFTask):
     def requires(self) -> list[luigi.Task]:
         sample_id = self.vcf_sample_id or self.sample_id
         output_filename = self.output_filename()
+        rand_id = random.randint(10_000_000, 99_999_999)  # noqa: S311 # nosec
         return [
             SingleSampleSvVCFTask(
                 pathname=self.path_template.replace('*', f'{sample_id}.sv'),
                 output_filename=output_filename,
                 sample_id=self.sample_id,
+                rand_id=rand_id,
                 is_male=self.is_male
             ),
             SingleSampleCnvVCFTask(
                 pathname=self.path_template.replace('*', f'{sample_id}.sv'),
                 output_filename=output_filename,
                 sample_id=self.sample_id,
+                rand_id=rand_id,
             ),
         ]
 
@@ -65,6 +68,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     pathname = luigi.Parameter()
     output_filename = luigi.Parameter()
     sample_id = luigi.Parameter()
+    rand_id = luigi.Parameter()
 
     INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         'CHR2': ('1', 'String'),
@@ -82,11 +86,20 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         'RD_CN': ('1', 'Integer'),
     }
 
-    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = [
-        'view',
-        '--regions',
-        ','.join(CONTIGS),
-    ]
+    @property
+    def OUTPUT_COMMAND_ARGS(self):
+        return [
+            'annotate',
+            '-x',
+            ','.join(
+                [
+                    *(f'^INFO/{field}' for field in self.INFO_FIELDS),
+                    *(f'^FORMAT/{field}' for field in self.FORMAT_FIELDS),
+                ],
+            ),
+            '--set-id',
+            f'%ID-{self.rand_id}',
+        ]
 
     def requires(self) -> list[luigi.Task]:
         return [
@@ -110,20 +123,8 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
 
     def preprocess_vcf(self, input_target: luigi.LocalTarget) -> luigi.LocalTarget:
         annotated_target = luigi.LocalTarget(is_tmp=True)
-        rand_id = random.randint(10_000_000, 99_999_999)  # noqa: S311 # nosec
         self.run_bcftools(
-            [
-                'annotate',
-                '-x',
-                ','.join(
-                    [
-                        *(f'^INFO/{field}' for field in self.INFO_FIELDS),
-                        *(f'^FORMAT/{field}' for field in self.FORMAT_FIELDS),
-                    ],
-                ),
-                '--set-id',
-                f'%ID-{rand_id}',
-            ],
+            ['view', '--regions',  ','.join(CONTIGS)],
             annotated_target,
             [input_target],
             output_type='v',
