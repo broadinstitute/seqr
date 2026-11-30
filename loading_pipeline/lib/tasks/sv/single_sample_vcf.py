@@ -129,8 +129,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
 
     @staticmethod
     def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
-        # TODO process, format info fields back?
-        #  makes SVLEN positive on every record except BNDs
+        # TODO make SVLEN positive on every record except BNDs
         return df
 
     @staticmethod
@@ -217,10 +216,6 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
 @luigi.util.inherits(BaseSingleSampleVCFTask)
 class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
-    INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
-        **BaseSingleSampleVCFTask.INFO_FIELDS,
-    }
-
     FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         **BaseSingleSampleVCFTask.FORMAT_FIELDS,
         'CN': ('1', 'Integer'),
