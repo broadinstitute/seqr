@@ -70,9 +70,6 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
         self.mock_subprocess = patcher.start()
         self.mock_subprocess.return_value.wait.return_value = 0
         self.addCleanup(patcher.stop)
-        patcher = mock.patch('reference_data.models.GeneConstraint.update_records')
-        self.mock_update_constraint = patcher.start()
-        self.addCleanup(patcher.stop)
 
         self.gzipped_gtf_data = gzip.compress(''.join(GTF_DATA).encode())
         self._add_latest_responses()
@@ -159,13 +156,8 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             ('Done', None),
             ('Loaded 2 RefseqTranscript records', None),
             ('Skipped 2 records with unrecognized or duplicated transcripts', None),
-            ('Reloading dictionary seqrdb_gene_ids', None),
-            ('Updated GeneConstraint reference data from version "4.1.2" to version "4.1.2"', None),
-            ('Done', None),
-            ('Updated: GeneInfo, GeneConstraint', None),
         ])
         self.mock_subprocess.assert_not_called()
-        self.mock_update_constraint.assert_called_once_with(gene_ids_to_gene=mock.ANY, gene_symbols_to_gene=mock.ANY)
 
         self._has_expected_new_genes()
         gene_info = GeneInfo.objects.get(gene_id='ENSG00000235249')
@@ -215,11 +207,9 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             ('Skipped 1 records with unrecognized or duplicated transcripts', None),
             ('Updated GeneInfo reference data from version "31" to version "39"', None),
             ('Reloading dictionary seqrdb_gene_ids', None),
-            ('Updated GeneConstraint reference data from version "4.1.2" to version "4.1.2"', None),
             ('Done', None),
-            ('Updated: GeneInfo, GeneConstraint', None),
+            ('Updated: GeneInfo', None),
         ])
-        self.mock_update_constraint.assert_called_once_with(gene_ids_to_gene=mock.ANY, gene_symbols_to_gene=mock.ANY)
 
         self._has_expected_new_genes()
 

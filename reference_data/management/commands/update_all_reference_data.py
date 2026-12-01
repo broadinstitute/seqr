@@ -58,7 +58,6 @@ class Command(BaseCommand):
             data_model_name = GeneInfo.__name__
             self._update_gencode(current_versions.get(data_model_name), options['gene_symbol_change_dir'])
             self._track_success_updates(data_model_name, latest_version, current_versions, updated)
-            to_update.setdefault(GeneConstraint, latest_versions[GeneConstraint])
             GeneIdDict.reload()
 
 
