@@ -127,8 +127,8 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         )
         return annotated_target
 
-    @staticmethod
-    def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
+    @classmethod
+    def process_vcf_df(cls, df: pd.DataFrame) -> pd.DataFrame:
         df['SVLEN'] = df['SVLEN'].abs()
         return df
 
@@ -158,13 +158,14 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
     INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         **BaseSingleSampleVCFTask.INFO_FIELDS,
-        'BND_DEPTH': ('2', 'Integer'),
+        'BND_DEPTH': ('1', 'Integer'),
         'JUNCTION_QUAL': ('1', 'Integer'),
         # TODO
         'CHR2': ('1', 'String'),
         'CPX_INTERVALS': ('.', 'String'),
         'CPX_TYPE': ('1', 'String'),
         'END2': ('1', 'Integer'),
+        'POS2': ('1', 'Integer'),
     }
 
     FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
@@ -201,16 +202,111 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
             )
             input_target = haploid_target
 
-        return super().process_vcf(input_target)
+        return super().preprocess_vcf(input_target)
 
-    @staticmethod
-    def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
-        # TODO MATEID and EVENT processing -
+    @classmethod
+    def process_vcf_df(cls, df: pd.DataFrame) -> pd.DataFrame:
+        df.loc[df['SVTYPE'] == 'INS', 'END'] = df['POS']
+        df = cls._resolve_breakends(df)
         df['REF'] = 'N'
         df['ALT'] = '<' + df['SVTYPE'] + '>'
-        df['BND_DEPTH'] = df['BND_DEPTH'] + ',' + df['MATE_BND_DEPTH']
-        df.loc[df['SVTYPE'] == 'INS', 'END'] = df['POS']
         return super().process_vcf_df(df)
+
+    @classmethod
+    def _resolve_breakends(cls, df: pd.DataFrame) -> pd.DataFrame:
+        is_resolved_breakend = (df['SVTYPE'] == 'BND') & df['MATEID'].isin(df['ID'])
+        breakends = df[is_resolved_breakend]
+        mate = (
+            breakends.assign(row=breakends.index)
+            .set_index('ID')
+            .reindex(breakends['MATEID'])
+            .set_axis(breakends.index)
+        )
+        junctions = breakends[breakends.index < mate['row']].assign(
+            CHR2=mate['#CHROM'],
+            END=mate['POS'],
+        )
+
+        is_insertion = (
+            junctions['EVENT'].isna()
+            & (junctions['#CHROM'] == junctions['CHR2'])
+            & (
+                junctions['ALT'].str.startswith(']')
+                | junctions['ALT'].str.endswith('[')
+            )
+        )
+        junctions.loc[is_insertion, 'SVTYPE'] = 'INS'
+
+        event_rows = cls._event_calls(junctions)
+        is_resolved = junctions['EVENT'].isin(event_rows['EVENT'])
+
+        return pd.concat(
+            [df[~is_resolved_breakend], junctions[~is_resolved], event_rows],
+        )
+
+    @staticmethod
+    def _event_calls(junctions: pd.DataFrame) -> pd.DataFrame:
+        tagged = junctions.dropna(subset='EVENT')
+        starts_with_bracket = tagged['ALT'].str.startswith(('[', ']'))
+        other = (
+            tagged[starts_with_bracket]
+            .set_index('EVENT')
+            .reindex(tagged['EVENT'])
+            .set_axis(tagged.index)
+        )
+        events = tagged[~starts_with_bracket]
+
+        inverted = events['ALT'].str.endswith(']')
+        same_contig = events['#CHROM'] == events['CHR2']
+        is_inversion = same_contig & inverted
+        events = events.assign(
+            END2=other['END'],
+            POS=events['POS'].where(~is_inversion, other['POS']),
+            POS2=other['POS'].where(~is_inversion, events['POS']),
+        )
+
+        events.loc[is_inversion & (events['POS'] <= events['END']), 'SVTYPE'] = 'INV'
+
+        pos_overlaps = events['POS2'] <= events['POS']
+        end_overlaps = (events['END2'] <= events['END']).where(
+            inverted,
+            events['END'] <= events['END2'],
+        )
+        events.loc[~same_contig & ~pos_overlaps & ~end_overlaps, 'SVTYPE'] = 'CTX'
+
+        is_insertion = ~is_inversion & (pos_overlaps | end_overlaps)
+        events.loc[is_insertion, 'SVTYPE'] = 'CPX'
+        events['CPX_TYPE'] = None
+        events.loc[is_insertion, 'CPX_TYPE'] = events['CPX_TYPE'].case_when(
+            [
+                (
+                    pos_overlaps
+                    & (events['END2'] > events['END'] + 1).where(
+                        inverted,
+                        events['END'] > events['END2'] + 1,
+                    ),
+                    'dDUP_iDEL__POS',
+                ),
+                (
+                    pos_overlaps
+                    & (
+                        ~end_overlaps
+                        | (
+                            events['POS'] - events['POS2']
+                            > (events['END'] - events['END2']).abs()
+                        )
+                    ),
+                    'dDUP__POS',
+                ),
+                (
+                    end_overlaps & (events['POS2'] > events['POS'] + 1),
+                    'dDUP_iDEL__END',
+                ),
+                (end_overlaps, 'dDUP__END'),
+            ],
+        )
+
+        return events[events['SVTYPE'] != 'BND']
 
 
 @luigi.util.inherits(BaseSingleSampleVCFTask)
@@ -223,8 +319,8 @@ class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
     def output_suffix(self) -> str:
         return 'cnv_norm'
 
-    @staticmethod
-    def process_vcf_df(df: pd.DataFrame) -> pd.DataFrame:
+    @classmethod
+    def process_vcf_df(cls,  df: pd.DataFrame) -> pd.DataFrame:
         df['SVTYPE'] = df['ALT'].str.strip('<>')
         df['QUAL'] = (df['QUAL'].astype(int) * 1000 / 150).round().astype(int)
         return super().process_vcf_df(df)

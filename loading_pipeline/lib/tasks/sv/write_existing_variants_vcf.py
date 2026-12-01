@@ -53,7 +53,6 @@ class WriteExistingVariantsVcfTask(BaseVCFTask):
         df['CHR2'], df['END'] = self._chrom_pos(df['xpos_end'])
         df['SVLEN'] = (df['END'] - df['POS']).astype(str)
         df['END'] = df['END'].astype(str)
-        # TODO still used? other fields for export?
         df['CHR2'] = df['CHR2'].mask(df['CHR2'] == df['#CHROM'])
         df['ID'] = df['variant_id']
         df['REF'] = 'N'
