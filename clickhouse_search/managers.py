@@ -1544,7 +1544,7 @@ class EntriesManager(BaseEntriesManager):
             len(sample_data['sample_type_families']) > 1 or len(next(iter(sample_data['sample_type_families'].values()))) > 1
         ):
             raise InvalidSearchException(
-                f'seqr AC frequency of at least {self.MIN_MULTI_FAMILY_SEQR_AC} must be specified to search across multiple families'
+                f'To search across multiple families, set the "seqr AC" frequency filter to {self.MIN_MULTI_FAMILY_SEQR_AC} or less'
             )
 
         gnomad_filter = frequencies.get('gnomad_genomes') or {}

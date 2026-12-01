@@ -940,7 +940,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
             sort='prioritized_gene', annotations={'frameshift': ['frameshift_variant']},
         )
 
-        self._assert_expected_search_error('seqr AC frequency of at least 5000 must be specified to search across multiple families', freqs={})
+        self._assert_expected_search_error('To search across multiple families, set the "seqr AC" frequency filter to 5000 or less', freqs={})
 
         annotations = {'frameshift': ['frameshift_variant']}
         self._assert_expected_search_error(
