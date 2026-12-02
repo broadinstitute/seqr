@@ -253,6 +253,11 @@ class GeneInfo(LoadableModel):
         ]
 
     @classmethod
+    def get_current_version(cls, **kwargs):
+        # Bump the minor version to reload the current gencode release
+        return f'{cls.CURRENT_VERSION}.1'
+
+    @classmethod
     def get_url(cls, gencode_release=None, genome_version=None, **kwargs):
         path = ''
         file = '.annotation.gtf.gz'

@@ -1531,7 +1531,7 @@
     "model": "reference_data.dataversions",
     "pk": "GeneInfo",
     "fields": {
-        "version": "39"
+        "version": "39.1"
     }
 },
 {

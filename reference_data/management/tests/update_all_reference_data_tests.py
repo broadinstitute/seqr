@@ -100,7 +100,7 @@ class NewDbUpdateAllReferenceDataTest(BaseUpdateAllReferenceDataTest):
             ('GenCC', '2025-03-20'),
             ('GeneConstraint', '4.1.2'),
             ('GeneCopyNumberSensitivity', 'Collins_rCNV_2022'),
-            ('GeneInfo', '39'),
+            ('GeneInfo', '39.1'),
             ('GeneShet', '7939768'),
             ('HumanPhenotypeOntology', '2025-03-03'),
             ('Omim', 'Thu, 20 Mar 2025 20:52:24 GMT'),

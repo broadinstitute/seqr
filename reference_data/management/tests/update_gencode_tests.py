@@ -205,7 +205,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             ('Done', None),
             ('Loaded 3 RefseqTranscript records', None),
             ('Skipped 1 records with unrecognized or duplicated transcripts', None),
-            ('Updated GeneInfo reference data from version "31" to version "39"', None),
+            ('Updated GeneInfo reference data from version "31" to version "39.1"', None),
             ('Reloading dictionary seqrdb_gene_ids', None),
             ('Done', None),
             ('Updated: GeneInfo', None),
@@ -234,7 +234,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
     def test_reload_current_gencode_release(self):
         GeneInfo.objects.filter(gene_id='ENSG00000223972').update(gencode_release=39)
         dv = DataVersions.objects.get(data_model_name='GeneInfo')
-        dv.version = '31'
+        dv.version = '39'
         dv.save()
 
         call_command('update_all_reference_data')
@@ -242,3 +242,4 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
         self._has_expected_new_genes()
         self.assertEqual(GeneInfo.objects.filter(gene_id='ENSG00000223972').count(), 1)
         self._has_expected_new_transcripts()
+        self.assertEqual(DataVersions.objects.get(data_model_name='GeneInfo').version, '39.1')

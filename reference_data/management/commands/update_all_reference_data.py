@@ -100,7 +100,9 @@ class Command(BaseCommand):
         # Old gene ids are used in other datasets, as well as older sequencing data
         new_versions = GeneInfo.ALL_GENCODE_VERSIONS
         if current_data_version:
-            new_versions = new_versions[:new_versions.index(current_data_version.version)]
+            # A new minor version of the loaded release reloads only that release
+            current_release = current_data_version.version.split('.')[0]
+            new_versions = new_versions[:max(new_versions.index(current_release), 1)]
 
         existing_gene_ids = set()
         existing_transcript_ids = set()

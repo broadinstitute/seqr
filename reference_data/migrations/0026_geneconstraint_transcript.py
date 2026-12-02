@@ -4,14 +4,6 @@ from django.db import migrations, models
 import django.db.models.deletion
 
 
-def reset_data_versions(apps, schema_editor):
-    DataVersions = apps.get_model('reference_data', 'DataVersions')
-    db_alias = schema_editor.connection.alias
-    DataVersions.objects.using(db_alias).filter(data_model_name='GeneConstraint').delete()
-    # reload the current gencode release so existing transcripts get the canonical flag
-    DataVersions.objects.using(db_alias).filter(data_model_name='GeneInfo', version='39').update(version='31')
-
-
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -43,5 +35,4 @@ class Migration(migrations.Migration):
                 'json_fields': ['mis_z', 'mis_z_rank', 'pLI', 'pLI_rank', 'louef', 'louef_rank'],
             },
         ),
-        migrations.RunPython(reset_data_versions, reverse_code=migrations.RunPython.noop),
     ]
