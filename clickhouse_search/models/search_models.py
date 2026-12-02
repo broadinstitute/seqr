@@ -517,7 +517,7 @@ class EntriesSv(BaseEntries):
         ('cn', models.UInt8Field(null=True, blank=True)),
         ('gq', models.UInt8Field(null=True, blank=True)),
         ('qs', models.UInt16Field(null=True, blank=True)),
-        ('vaf', models.UInt16Field(null=True, blank=True)),
+        ('vf', models.TupleField([models.UInt16Field(null=True, blank=True), models.UInt16Field(null=True, blank=True)])),
         ('pr', models.UInt16Field(null=True, blank=True)),
         ('sr', models.UInt16Field(null=True, blank=True)),
         ('jq', models.UInt16Field(null=True, blank=True)),

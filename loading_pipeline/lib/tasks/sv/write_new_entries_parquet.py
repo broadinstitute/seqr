@@ -27,6 +27,10 @@ INFO_ENTRY_FIELDS = {
     'pos': 'POS',
     'end': 'END',
     'qs': 'QUAL',
+    'cipos': 'CIPOS',
+    'ciend': 'CIEND',
+    'bd': 'BND_DEPTH',
+    'jq': 'JUNCTION_QUAL',
 }
 
 
@@ -200,8 +204,8 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
     def _format_sample_field(field, value):
         if field == 'sampleId':
             return field, value
-        if field == 'rd_cn':
-            field = 'cn'
+        if field == 'vf':
+            return field, tuple(map(int, value.split(','))) if value else (None, None)
         if value is None:
             return field, None
         if field == 'gt':
