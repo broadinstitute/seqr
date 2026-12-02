@@ -4,10 +4,6 @@ import numpy as np
 import pandas as pd
 
 from loading_pipeline.lib.annotations.enums import (
-    COMPLEX_SUBTYPES_WITH_DUP,
-    COMPLEX_SUBTYPES_WITH_DUP_ADJUSTED_INVERSION,
-    COMPLEX_SUBTYPES_WITH_INSERTION,
-    COMPLEX_SUBTYPES_WITH_OTHER_INVERSION,
     SV_CONSEQUENCE_RANKS,
 )
 
@@ -35,17 +31,6 @@ MSV_EXON_OVERLAP_CLASSIFICATIONS = {
     COPY_GAIN,
     TSS_DUP,
 }
-COMPLEX_SUBTYPES_WITH_DISPERSED_DUP = {
-    *COMPLEX_SUBTYPES_WITH_DUP_ADJUSTED_INVERSION,
-    *COMPLEX_SUBTYPES_WITH_DUP,
-}
-COMPLEX_SUBTYPES_WITH_MERGED_NEAREST_TSS = {
-    *COMPLEX_SUBTYPES_WITH_INSERTION,
-    *COMPLEX_SUBTYPES_WITH_OTHER_INVERSION,
-    'dDUP_iDEL',
-    'dupINVdel',
-    'delINVdup',
-}
 
 
 def run_command(cmd: list[str]):
@@ -66,8 +51,7 @@ def annotate_gene_consequences(
     #     - Returns gene ID instead of gene symbol
     #     - Does not annotate the consequences that are later dropped by seqr:
     #       PARTIAL_DISPERSED_DUP, NONCODING_SPAN, NONCODING_BREAKPOINT, and INTERGENIC
-    #     - Does not handle cases for CPX_TYPE inputs that are not allowed through the input validation:
-    #       CTX_PP/QQ, CTX_PQ_QP, and CTX_INV
+    #     - Only handle cases for the possible constructed CPX_TYPEs: dDUP and dDUP_iDEL
 
     transcripts, features = _load_annotations(gencode_df)
     segments = _segments(df)
@@ -76,7 +60,7 @@ def annotate_gene_consequences(
     regulatory_segments = segments[
         ~(
             (segments['segment_type'] == 'DUP')
-            & segments['complex_type'].isin(COMPLEX_SUBTYPES_WITH_DISPERSED_DUP)
+            & segments['complex_type'].notna()
         )
     ]
     promoter_genes = _promoter_overlaps(regulatory_segments, transcripts).set_index(
@@ -147,51 +131,14 @@ def _complex_segments(df):
         contig='chr' + segments['interval'].str['chrom'],
         start=segments['interval'].str['start'],
         end=segments['interval'].str['end'],
-        complex_type=segments['variant'].map(df['sv_type_detail']),
+        complex_type=segments['variant'].map(df['CPX_TYPE']), # TODO
     ).drop(columns='interval')
-
-    segments = segments[
-        ~(
-            (segments['segment_type'] == 'INV')
-            & segments['complex_type'].isin(
-                {
-                    *COMPLEX_SUBTYPES_WITH_DUP,
-                    *COMPLEX_SUBTYPES_WITH_INSERTION,
-                },
-            )
-        )
-        & ~(
-            (segments['segment_type'] == 'INS')
-            & (segments['complex_type'] == 'INS_iDEL')
-        )
-    ]
-
-    is_dup_adjusted_inversion = (segments['segment_type'] == 'INV') & (
-        segments['complex_type'].isin(COMPLEX_SUBTYPES_WITH_DUP_ADJUSTED_INVERSION)
-    )
-    dups = segments[segments['segment_type'] == 'DUP']
-    inversion_start = dups['variant'].map(
-        segments[is_dup_adjusted_inversion].set_index('variant')['start'],
-    )
-    trims_end = dups['start'] > inversion_start
-    new_end = dups[trims_end].set_index('variant')['start']
-    new_start = dups[inversion_start.notna() & ~trims_end].set_index('variant')['end']
-
-    return segments.assign(
-        start=segments['variant']
-        .map(new_start)
-        .where(is_dup_adjusted_inversion)
-        .fillna(segments['start']),
-        end=segments['variant']
-        .map(new_end)
-        .where(is_dup_adjusted_inversion)
-        .fillna(segments['end']),
-    )
+    return segments
 
 
 def _segments(df):
     sv_type = df['SVTYPE']
-    segment_type = sv_type.mask(df['sv_type_detail'] == 'dDUP', 'INS')
+    segment_type = sv_type.mask(df['CPX_TYPE'] == 'dDUP', 'INS')  # TODO merge into _complex_segments
     primary = pd.DataFrame(
         {
             'variant': df.index,
@@ -206,7 +153,7 @@ def _segments(df):
                     (segment_type.isin(['BND', 'CTX']), df['POS']),
                 ],
             ),
-            'complex_type': df['sv_type_detail'],
+            'complex_type': None,
         },
     )
     primary_segments = primary[primary['segment_type'] != 'CPX']
@@ -414,7 +361,7 @@ def _transcript_consequences(segments, transcripts, features):
 
     transcript_overlaps.loc[
         (segment_type == 'DUP')
-        & transcript_overlaps['complex_type'].isin(COMPLEX_SUBTYPES_WITH_DISPERSED_DUP)
+        & transcript_overlaps['complex_type'].notna()
         & ~spans_transcript,
         'majorConsequence',
     ] = None
@@ -447,7 +394,7 @@ def _promoter_overlaps(segments, transcripts):
 
 
 def _nearest_tss_consequences(segments, transcripts):
-    is_merged = segments['complex_type'].isin(COMPLEX_SUBTYPES_WITH_MERGED_NEAREST_TSS)
+    is_merged = segments['complex_type'] == 'dDUP_iDEL'
     merged_segments = segments[is_merged].groupby('variant')
     segments = segments.assign(
         contig=segments['contig'].mask(

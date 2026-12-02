@@ -160,12 +160,11 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         **BaseSingleSampleVCFTask.INFO_FIELDS,
         'BND_DEPTH': ('1', 'Integer'),
         'JUNCTION_QUAL': ('1', 'Integer'),
-        # TODO
-        'CHR2': ('1', 'String'),
-        'CPX_INTERVALS': ('.', 'String'),
+        'CHR2': ('1', 'String'), # TODO
+        'CPX_INTERVALS': ('.', 'String'), # TODO
         'CPX_TYPE': ('1', 'String'),
-        'END2': ('1', 'Integer'),
-        'POS2': ('1', 'Integer'),
+        'END2': ('1', 'Integer'), # TODO
+        'POS2': ('1', 'Integer'), # TODO
     }
 
     FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {

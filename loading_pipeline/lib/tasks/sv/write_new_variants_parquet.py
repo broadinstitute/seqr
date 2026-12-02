@@ -5,7 +5,6 @@ import luigi.util
 import pandas as pd
 
 from loading_pipeline.lib.annotations.enums import (
-    SV_TYPE_DETAILS,
     SV_TYPES,
 )
 from loading_pipeline.lib.misc.sv import (
@@ -80,18 +79,6 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             msg = f'Unexpected enum value: {invalid_sv_types.iloc[0]}'
             raise ValueError(msg)
 
-        df.loc[df['SVTYPE'] == 'INS', 'sv_type_detail'] = df.pop('ALT').str.extract(
-            r'^<[^:]+:(.+)>$',
-        )[0]
-        if 'CPX_TYPE' in df:
-            df.loc[df['SVTYPE'] == 'CPX', 'sv_type_detail'] = df.pop('CPX_TYPE')
-        invalid_details = df['sv_type_detail'].dropna()[
-            ~df['sv_type_detail'].dropna().isin(SV_TYPE_DETAILS)
-        ]
-        if not invalid_details.empty:
-            msg = f'Unexpected enum value: {invalid_details.iloc[0]}'
-            raise ValueError(msg)
-
         if 'CPX_INTERVALS' in df.columns:
             df['CPX_INTERVALS'] = (
                 df['CPX_INTERVALS']
@@ -127,10 +114,11 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
         df['svDetail'] = df.pop('CPX_INTERVALS').map(
             lambda v: {'cpxIntervals': v} if isinstance(v, list) and v else {},
         )
-        df['svDetail'] = df['svDetail'].combine(
-            df.pop('sv_type_detail'),
-            lambda d, v: d | {'typeDetail': v} if pd.notna(v) else d,
-        )
+        if 'CPX_TYPE' in df:
+            df['svDetail'] = df['svDetail'].combine(
+                df['CPX_TYPE'],
+                lambda d, v: d | {'typeDetail': v.split('__')[0]} if pd.notna(v) else d,
+            )
         if 'CHR2' in df:
             has_source = (
                 (df['SVTYPE'] == 'INS')
