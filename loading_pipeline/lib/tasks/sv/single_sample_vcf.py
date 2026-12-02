@@ -39,7 +39,7 @@ class SingleSampleVCFTask(BaseVCFTask):
                 is_male=self.is_male
             ),
             SingleSampleCnvVCFTask(
-                pathname=self.path_template.replace('*', f'{sample_id}.sv'),
+                pathname=self.path_template.replace('*', f'{sample_id}.cnv'),
                 output_filename=output_filename,
                 sample_id=self.sample_id,
                 rand_id=rand_id,
