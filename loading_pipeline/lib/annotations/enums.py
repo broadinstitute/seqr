@@ -167,23 +167,6 @@ SV_TYPES = [
     'DUP',
     'INS',
     'INV',
-    'CNV',
-]
-
-SV_CONSEQUENCE_RANKS = [
-    'LOF',
-    'INTRAGENIC_EXON_DUP',
-    'PARTIAL_EXON_DUP',
-    'COPY_GAIN',
-    'DUP_PARTIAL',
-    'MSV_EXON_OVERLAP',
-    'INV_SPAN',
-    'UTR',
-    'PROMOTER',
-    'TSS_DUP',
-    'BREAKEND_EXONIC',
-    'INTRONIC',
-    'NEAREST_TSS',
 ]
 
 

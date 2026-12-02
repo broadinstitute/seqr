@@ -3,9 +3,6 @@ import subprocess  # nosec B404
 import numpy as np
 import pandas as pd
 
-from loading_pipeline.lib.annotations.enums import (
-    SV_CONSEQUENCE_RANKS,
-)
 
 LOF = 'LOF'
 INT_EXON_DUP = 'INTRAGENIC_EXON_DUP'
@@ -16,21 +13,26 @@ INTRONIC = 'INTRONIC'
 PARTIAL_EXON_DUP = 'PARTIAL_EXON_DUP'
 INV_SPAN = 'INV_SPAN'
 UTR = 'UTR'
-MSV_EXON_OVERLAP = 'MSV_EXON_OVERLAP'
 PROMOTER = 'PROMOTER'
 BREAKEND_EXON = 'BREAKEND_EXONIC'
 NEAREST_TSS = 'NEAREST_TSS'
 
-PROMOTER_WINDOW = 1000
-
-MSV_EXON_OVERLAP_CLASSIFICATIONS = {
+SV_CONSEQUENCE_RANKS = [
     LOF,
     INT_EXON_DUP,
-    DUP_PARTIAL,
     PARTIAL_EXON_DUP,
     COPY_GAIN,
+    DUP_PARTIAL,
+    INV_SPAN,
+    UTR,
+    PROMOTER,
     TSS_DUP,
-}
+    BREAKEND_EXON,
+    INTRONIC,
+    NEAREST_TSS,
+]
+
+PROMOTER_WINDOW = 1000
 
 
 def run_command(cmd: list[str]):
@@ -51,6 +53,7 @@ def annotate_gene_consequences(
     #     - Returns gene ID instead of gene symbol
     #     - Does not annotate the consequences that are later dropped by seqr:
     #       PARTIAL_DISPERSED_DUP, NONCODING_SPAN, NONCODING_BREAKPOINT, and INTERGENIC
+    #     - Skips annotations for unsupported SVTYPE of CNV
     #     - Only handle cases for the possible constructed CPX_TYPEs: dDUP and dDUP_iDEL
 
     transcripts, features = _load_annotations(gencode_df)
@@ -301,7 +304,7 @@ def _transcript_consequences(segments, transcripts, features):
         ],
     )
     transcript_overlaps.loc[
-        segment_type.isin(['DUP', 'CNV']),
+        segment_type == 'DUP',
         'majorConsequence',
     ] = transcript_overlaps['majorConsequence'].case_when(
         [
@@ -339,14 +342,6 @@ def _transcript_consequences(segments, transcripts, features):
             ),
         ],
     )
-
-    transcript_overlaps.loc[
-        (segment_type == 'CNV')
-        & transcript_overlaps['majorConsequence'].isin(
-            MSV_EXON_OVERLAP_CLASSIFICATIONS,
-        ),
-        'majorConsequence',
-    ] = MSV_EXON_OVERLAP
 
     transcript_overlaps.loc[
         (segment_type == 'DUP')
