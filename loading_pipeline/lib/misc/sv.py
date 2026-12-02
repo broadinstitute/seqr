@@ -180,46 +180,14 @@ def _segments(df):
     )
     primary_segments = primary[primary['segment_type'] != 'CPX']
 
-    breakends = df[sv_type == 'BND']
-    if 'CHR2' in breakends:
-        same_chrom = breakends['CHR2'].isna()
-        breakends['CHR2'] = breakends['CHR2'].fillna(breakends['#CHROM'])
-    else:
-        same_chrom = True
-        breakends['CHR2'] = breakends['#CHROM']
-    if 'END2' in breakends:
-        breakends['END2'] = breakends['END2'].fillna(df['POS']).astype(int)
-    else:
-        breakends['END2'] = breakends['POS']
-    sv_len = pd.to_numeric(breakends['SVLEN'])
-    second_breakend = breakends['END2'].case_when(
-        [
-            (
-                same_chrom & (sv_len > 0),
-                breakends['POS'] + sv_len,
-            ),
-        ],
-    )
-    second_breakend = second_breakend[
-        ~(same_chrom & (second_breakend == breakends['POS']))
-    ]
+    second_breakend = df[(sv_type == 'BND') & df['END'].notna()]
     second_breakend_segments = primary.loc[second_breakend.index].assign(
-        contig=breakends['CHR2'],
-        start=second_breakend,
-        end=second_breakend,
+        contig=second_breakend['CHR2'],
+        start=second_breakend['END'],
+        end=second_breakend['END'],
     )
 
     translocations = df[sv_type == 'CTX']
-    translocations['CHR2'] = (
-        translocations['CHR2'].fillna(translocations['#CHROM'])
-        if 'CHR2' in translocations
-        else translocations['#CHROM']
-    )
-    translocations['END2'] = (
-        translocations['END2'].fillna(translocations['POS']).astype(int)
-        if 'END2' in translocations
-        else translocations['POS']
-    )
     translocation_segments = [
         primary.loc[translocations.index].assign(
             contig=contig,
@@ -227,15 +195,14 @@ def _segments(df):
             end=position,
         )
         for contig, position in [
-            (translocations['#CHROM'], translocations['END'].astype(int)),
-            (
-                translocations['CHR2'],
-                translocations['END2'].fillna(df['POS']).astype(int),
-            ),
-            (
-                translocations['CHR2'],
-                translocations['END2'].fillna(df['POS']).astype(int) + 1,
-            ),
+            (translocations['CHR2'], translocations['END2'].astype(int)),
+            *[
+                (bp.str['chrom'], bp.str['pos'])
+                for _, bp in pd.DataFrame(
+                    translocations['svDetail'].str['additionalBreakpoints'].tolist(),
+                    index=translocations.index,
+                ).items()
+            ]
         ]
     ]
 
@@ -531,7 +498,6 @@ def _best_overlap_matches(variants_df, gnomad_df):
 def _best_breakpoint_matches(variants_df, gnomad_df):
     pairs = _closest_pairs(
         variants_df.replace({'SVTYPE': {'CTX': 'BND'}}).assign(
-            # Differs from svtk vcf2bed, which uses END rather than a 1bp interval for INS - revisit once using DRAGEN
             END=variants_df['POS'] + 1,
         ),
         gnomad_df.replace({'SVTYPE': {'CTX': 'BND'}}),

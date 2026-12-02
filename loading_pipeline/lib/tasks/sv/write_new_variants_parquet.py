@@ -89,6 +89,24 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
                 },
                 axis=1,
             )
+        if 'POS2' in df:
+            is_translocaton = df['SVTYPE'] == 'CTX'
+            df.loc[is_translocaton, 'svDetail'] = df[is_translocaton].apply(
+                lambda row: row['svDetail'] | {'additionalBreakpoints': [
+                    {'chrom': row['#CHROM'], 'pos': int(row['POS2'])},
+                    {'chrom': row['CHR2'], 'pos': int(row['END'])},
+                ]},
+                axis=1,
+            )
+
+            is_inversion = df['SVTYPE'] == 'INV'
+            df.loc[is_inversion, 'svDetail'] = df[is_inversion].apply(
+                lambda row: row['svDetail'] | {'flank': {
+                    'left': int(row['POS2']),
+                    'right': int(row['END2']),
+                }},
+                axis=1,
+            )
 
         gencode_df = self._read_parquet(self.input()[1])
         consequences_by_variant = annotate_gene_consequences(df, gencode_df)
@@ -134,30 +152,33 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
     def _cpx_intervals(row):
         chrom = row['#CHROM'].removeprefix('chr')
         chr2 = row['CHR2'].removeprefix('chr')
+        pos2 = int(row['POS2'])
+        end = int(row['END'])
+        end2 = int(row['END2'])
         return {
             'dDUP__POS': [
-                {'chrom': chrom, 'start': row['POS2'], 'end': row['POS'], 'type': 'DUP'},
+                {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
             ],
             'dDUP__END': [
-                {'chrom': chr2, 'start': row['END'], 'end': row['END2'], 'type': 'DUP'},
+                {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DUP'},
             ],
             'dDUP__END_INVERTED': [
-                {'chrom': chr2, 'start': row['END2'], 'end': row['END'], 'type': 'DUP'},
+                {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DUP'},
             ],
             'dDUP_iDEL__POS': [
-                {'chrom': chrom, 'start': row['POS2'], 'end': row['POS'], 'type': 'DUP'},
-                {'chrom': chr2, 'start': row['END2'], 'end': row['END'], 'type': 'DEL'},
+                {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
+                {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DEL'},
             ],
             'dDUP_iDEL__POS_INVERTED': [
-                {'chrom': chrom, 'start': row['POS2'], 'end': row['POS'], 'type': 'DUP'},
-                {'chrom': chr2, 'start': row['END'], 'end': row['END2'], 'type': 'DEL'},
+                {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
+                {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DEL'},
             ],
             'dDUP_iDEL__END': [
-                {'chrom': chr2, 'start': row['END'], 'end': row['END2'], 'type': 'DUP'},
-                {'chrom': chrom, 'start': row['POS'], 'end': row['POS2'], 'type': 'DEL'},
+                {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DUP'},
+                {'chrom': chrom, 'start': row['POS'], 'end': pos2, 'type': 'DEL'},
             ],
             'dDUP_iDEL__END_INVERTED': [
-                {'chrom': chr2, 'start': row['END2'], 'end': row['END'], 'type': 'DUP'},
-                {'chrom': chrom, 'start': row['POS'], 'end': row['POS2'], 'type': 'DEL'},
+                {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DUP'},
+                {'chrom': chrom, 'start': row['POS'], 'end': pos2, 'type': 'DEL'},
             ],
         }[row['CPX_TYPE']]

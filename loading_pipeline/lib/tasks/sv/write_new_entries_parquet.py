@@ -54,12 +54,12 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             output_type='v',
         )
         df = self.import_vcf(matched_target)
-        if 'CHR2' in df:
-            df['CHR2'] = df['CHR2'].mask(df['SVTYPE'] == 'INS')
+        if 'CHR2' not in df:
+            df['CHR2'] = df['CHR2'].fillna(df['#CHROM'])
         else:
-            df['CHR2'] = None
+            df['CHR2'] = df['#CHROM']
         if 'END2' in df:
-            df['END'] = df['END2'].fillna(df['END'])
+            df['END'] = df['END2'].mask(df['SVTYPE'] == 'INV').fillna(df['END'])
 
         existing_id_target = luigi.LocalTarget(is_tmp=True)
         self.run_bcftools(
@@ -123,7 +123,6 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
 
         # Run liftover
         lo = LiftOver('loading_pipeline/var/liftover/grch38_to_grch37.over.chain.gz')
-        df['end_chrom'] = df['end_chrom'].fillna(df['chrom'])
         df[['liftedOverChrom', 'liftedOverPos']] = self._liftover(
             lo,
             df['chrom'],
