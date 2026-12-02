@@ -470,7 +470,7 @@ class GeneConstraint(TranscriptMetadataModel):
         transcript = None
         # seqr annotates variants with Ensembl transcripts only, so RefSeq rows are not loaded
         if record['transcript'].startswith('ENST'):
-            transcript = transcript_id_map.pop(record['transcript'], None)
+            transcript = transcript_id_map.get(record['transcript'])
         if transcript:
             constraint_flags = json.loads(record['constraint_flags'])
             yield {
