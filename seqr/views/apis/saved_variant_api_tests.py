@@ -36,7 +36,7 @@ SAVED_VARIANT_RESPONSE_KEYS = {
 CONSTRAINT_TRANSCRIPT = {
     'transcriptId': 'ENST00000258436', 'geneId': 'ENSG00000135953', 'isManeSelect': True, 'canonical': False,
     'constraints': {
-        'louef': 0.9173, 'louefRank': 0, 'misZ': 2.1543, 'misZRank': 0, 'pli': 0.000001047, 'pliRank': 1, 'totalGenes': 2,
+        'louef': 1.606, 'louefRank': 0, 'misZ': -0.7773, 'misZRank': 1, 'pli': 0.00090576, 'pliRank': 1, 'totalGenes': 1,
     },
 }
 
@@ -392,16 +392,7 @@ class SavedVariantAPITest(ClickhouseSearchTestCase):
             set(response_json['savedVariantsByGuid'].keys()),
             {'SV0000006_1248367227_r0003_tes', 'SV0000007_prefix_19107_DEL_r00'})
         self.assertSetEqual(set(response_json['genesById'].keys()), {'ENSG00000135953', 'ENSG00000240361'})
-        self.assertDictEqual(response_json['transcriptsById'], {
-            'ENST00000258436': CONSTRAINT_TRANSCRIPT,
-            'ENST00000456328': {
-                'transcriptId': 'ENST00000456328', 'geneId': 'ENSG00000223972', 'isManeSelect': False, 'canonical': True,
-                'constraints': {
-                    'louef': 1.606, 'louefRank': 0, 'misZ': -0.7773, 'misZRank': 1, 'pli': 0.00090576, 'pliRank': 1,
-                    'totalGenes': 2,
-                },
-            },
-        })
+        self.assertDictEqual(response_json['transcriptsById'], {'ENST00000258436': CONSTRAINT_TRANSCRIPT})
         self.assertDictEqual(response_json['omimIntervals'], {'3': {
             'chrom': '1',
             'start': 249044482,

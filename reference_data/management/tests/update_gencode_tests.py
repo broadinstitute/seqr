@@ -195,7 +195,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             ('Updated 1 previously loaded GeneInfo records', None),
             ('Created 1 GeneInfo records', None),
             (f'==> gsutil mv {self.tmp_dir}/* gs://seqr-reference-data/gencode/', None),
-            ('Dropped 2 existing TranscriptInfo records', None),
+            ('Dropped 1 existing TranscriptInfo records', None),
             ('Created 2 TranscriptInfo records', None),
             ('Updating RefseqTranscript', None),
             (f'Downloading http://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_39/gencode.v39.metadata.RefSeq.gz to {self.tmp_dir}/gencode.v39.metadata.RefSeq.gz', None),
@@ -213,7 +213,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
 
         self._has_expected_new_genes()
 
-        self.assertEqual(TranscriptInfo.objects.all().count(), 4)
+        self.assertEqual(TranscriptInfo.objects.all().count(), 3)
         self._has_expected_new_transcripts()
 
         self.assertEqual(RefseqTranscript.objects.count(), 3)

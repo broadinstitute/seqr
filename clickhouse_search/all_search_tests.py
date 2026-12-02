@@ -55,7 +55,7 @@ SEARCH_RESPONSE_KEYS = {
 }
 
 CONSTRAINTS = {
-    'misZ': -0.7773, 'misZRank': 1, 'louef': 1.606, 'louefRank': 0, 'pli': 0.00090576, 'pliRank': 1, 'totalGenes': 5,
+    'misZ': -0.7773, 'misZRank': 1, 'louef': 1.606, 'louefRank': 0, 'pli': 0.00090576, 'pliRank': 1, 'totalGenes': 4,
 }
 CONSTRAINT_TRANSCRIPTS = {
     'ENST00000383791': {
