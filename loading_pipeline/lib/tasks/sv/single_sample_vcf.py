@@ -161,7 +161,6 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         'BND_DEPTH': ('1', 'Integer'),
         'JUNCTION_QUAL': ('1', 'Integer'),
         'CHR2': ('1', 'String'), # TODO
-        'CPX_INTERVALS': ('.', 'String'), # TODO
         'CPX_TYPE': ('1', 'String'),
         'END2': ('1', 'Integer'), # TODO
         'POS2': ('1', 'Integer'), # TODO
@@ -304,6 +303,10 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
                 (end_overlaps, 'dDUP__END'),
             ],
         )
+        events.loc[
+            is_insertion & inverted & (events['CPX_TYPE'] != 'dDUP__POS'),
+            'CPX_TYPE',
+        ] += '_INVERTED'
 
         return events[events['SVTYPE'] != 'BND']
 

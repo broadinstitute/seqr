@@ -121,7 +121,7 @@ def _load_annotations(gencode_df):
 
 def _complex_segments(df):
     segments = (
-        df['CPX_INTERVALS']
+        df['svDetail'].str['cpxIntervals']
         .explode()
         .rename_axis('variant')
         .reset_index(name='interval')
@@ -131,26 +131,48 @@ def _complex_segments(df):
         contig='chr' + segments['interval'].str['chrom'],
         start=segments['interval'].str['start'],
         end=segments['interval'].str['end'],
-        complex_type=segments['variant'].map(df['CPX_TYPE']), # TODO
+        complex_type=segments['variant'].map(df['svDetail'].str['typeDetail']),
     ).drop(columns='interval')
-    return segments
+    dups = df[df['svDetail'].str['typeDetail'] == 'dDUP']
+    dup_interval = dups['svDetail'].str['cpxIntervals'].str[0]
+    copied_from_pos = (
+        (dup_interval.str['chrom'] == dups['#CHROM'].str.removeprefix('chr'))
+        & (dup_interval.str['start'] == dups['POS2'])
+        & (dup_interval.str['end'] == dups['POS'])
+    )
+    insertion_sites = pd.DataFrame(
+        {
+            'variant': dups.index,
+            'segment_type': 'INS',
+            'contig': dups['#CHROM'].mask(copied_from_pos, dups['CHR2']),
+            'start': dups['POS'].mask(
+                copied_from_pos,
+                dups[['END', 'END2']].min(axis=1),
+            ),
+            'end': (dups['POS'] + 1).mask(
+                copied_from_pos,
+                dups[['END', 'END2']].max(axis=1),
+            ),
+            'complex_type': 'dDUP',
+        },
+    )
+    return pd.concat([segments, insertion_sites])
 
 
 def _segments(df):
     sv_type = df['SVTYPE']
-    segment_type = sv_type.mask(df['CPX_TYPE'] == 'dDUP', 'INS')  # TODO merge into _complex_segments
     primary = pd.DataFrame(
         {
             'variant': df.index,
-            'segment_type': segment_type,
+            'segment_type': sv_type,
             'contig': df['#CHROM'],
             'start': df['POS'],
             'end': df['END']
             .astype(int)
             .case_when(
                 [
-                    (segment_type == 'INS', df['POS'] + 1),
-                    (segment_type.isin(['BND', 'CTX']), df['POS']),
+                    (sv_type == 'INS', df['POS'] + 1),
+                    (sv_type.isin(['BND', 'CTX']), df['POS']),
                 ],
             ),
             'complex_type': None,

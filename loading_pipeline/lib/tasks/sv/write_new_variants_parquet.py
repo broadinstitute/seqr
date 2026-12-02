@@ -79,19 +79,16 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             msg = f'Unexpected enum value: {invalid_sv_types.iloc[0]}'
             raise ValueError(msg)
 
-        if 'CPX_INTERVALS' in df.columns:
-            df['CPX_INTERVALS'] = (
-                df['CPX_INTERVALS']
-                .str.split(',')
-                .map(
-                    lambda intervals: [
-                        self._parse_cpx_interval(interval) for interval in intervals
-                    ],
-                    na_action='ignore',
-                )
+        df['svDetail'] = {}
+        if 'CPX_TYPE' in df:
+            is_cpx = df['CPX_TYPE'].notna()
+            df.loc[is_cpx, 'svDetail'] = df[is_cpx].apply(
+                lambda row: {
+                    'cpxIntervals': self._cpx_intervals(row),
+                    'typeDetail': row['CPX_TYPE'].split('__')[0],
+                },
+                axis=1,
             )
-        else:
-            df['CPX_INTERVALS'] = None
 
         gencode_df = self._read_parquet(self.input()[1])
         consequences_by_variant = annotate_gene_consequences(df, gencode_df)
@@ -111,31 +108,12 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             strvctvre = run_strvctvre(df, f)
         df['predictions'] = df.index.map(lambda vid: {'strvctvre': strvctvre.get(vid)})
 
-        df['svDetail'] = df.pop('CPX_INTERVALS').map(
-            lambda v: {'cpxIntervals': v} if isinstance(v, list) and v else {},
-        )
-        if 'CPX_TYPE' in df:
-            df['svDetail'] = df['svDetail'].combine(
-                df['CPX_TYPE'],
-                lambda d, v: d | {'typeDetail': v.split('__')[0]} if pd.notna(v) else d,
-            )
-        if 'CHR2' in df:
-            has_source = (
-                (df['SVTYPE'] == 'INS')
-                & df['CHR2'].notna()
-                & (df['CHR2'] != df['#CHROM'])
-            )
-            df.loc[has_source, 'svDetail'] = df.loc[has_source, 'svDetail'].combine(
-                df.loc[has_source, 'CHR2'],
-                lambda d, chrom: d | {'sourceChrom': chrom.removeprefix('chr')},
-            )
-        df['svDetail'] = df['svDetail'].map(json.dumps)
-
         # Add serial integer index
         max_key_line = self.find_vcf_header_line(self.input()[0][0], '##maxKey')
         curr_max_key = int(max_key_line.removeprefix('##maxKey=').strip())
         df['key'] = range(curr_max_key + 1, curr_max_key + 1 + len(df))
 
+        df['svDetail'] = df['svDetail'].map(json.dumps)
         added_columns = df.columns.difference(original_columns)
         id_cols = ['key', 'ID']
         rename_cols = {'ID': 'variantId', 'SVTYPE': 'svType'}
@@ -153,17 +131,33 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             return pd.read_parquet(f, **kwargs)
 
     @staticmethod
-    def _parse_cpx_interval(interval):
-        # an example format of CPX_INTERVALS is "DUP_chr1:1499897-1499974"
-        sv_type, loc = interval.split('_chr')
-        if sv_type not in SV_TYPES:
-            msg = f'Unexpected enum value: {sv_type}'
-            raise ValueError(msg)
-        contig, pos = loc.split(':')
-        start, end = pos.split('-')
+    def _cpx_intervals(row):
+        chrom = row['#CHROM'].removeprefix('chr')
+        chr2 = row['CHR2'].removeprefix('chr')
         return {
-            'chrom': contig,
-            'start': int(start),
-            'end': int(end),
-            'type': sv_type,
-        }
+            'dDUP__POS': [
+                {'chrom': chrom, 'start': row['POS2'], 'end': row['POS'], 'type': 'DUP'},
+            ],
+            'dDUP__END': [
+                {'chrom': chr2, 'start': row['END'], 'end': row['END2'], 'type': 'DUP'},
+            ],
+            'dDUP__END_INVERTED': [
+                {'chrom': chr2, 'start': row['END2'], 'end': row['END'], 'type': 'DUP'},
+            ],
+            'dDUP_iDEL__POS': [
+                {'chrom': chrom, 'start': row['POS2'], 'end': row['POS'], 'type': 'DUP'},
+                {'chrom': chr2, 'start': row['END2'], 'end': row['END'], 'type': 'DEL'},
+            ],
+            'dDUP_iDEL__POS_INVERTED': [
+                {'chrom': chrom, 'start': row['POS2'], 'end': row['POS'], 'type': 'DUP'},
+                {'chrom': chr2, 'start': row['END'], 'end': row['END2'], 'type': 'DEL'},
+            ],
+            'dDUP_iDEL__END': [
+                {'chrom': chr2, 'start': row['END'], 'end': row['END2'], 'type': 'DUP'},
+                {'chrom': chrom, 'start': row['POS'], 'end': row['POS2'], 'type': 'DEL'},
+            ],
+            'dDUP_iDEL__END_INVERTED': [
+                {'chrom': chr2, 'start': row['END2'], 'end': row['END'], 'type': 'DUP'},
+                {'chrom': chrom, 'start': row['POS'], 'end': row['POS2'], 'type': 'DEL'},
+            ],
+        }[row['CPX_TYPE']]
