@@ -129,7 +129,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
 
     @classmethod
     def process_vcf_df(cls, df: pd.DataFrame) -> pd.DataFrame:
-        df['SVLEN'] = df['SVLEN'].abs()
+        df['SVLEN'] = pd.to_numeric(df['SVLEN']).abs()
         return df
 
     @staticmethod

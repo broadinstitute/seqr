@@ -133,11 +133,11 @@ class BaseVCFTask(luigi.Task):
     def export_vcf(self, df: pd.DataFrame, sample_ids: list[str], header_rows: list[str]) -> luigi.Target:
         header = self.format_vcf_header(sample_ids, header_rows)
 
-        df['INFO'] = df[[*self.INFO_FIELDS.keys()]].apply(
+        df['INFO'] = df[[field for field in self.INFO_FIELDS if field in df]].apply(
             lambda row: ';'.join(f'{col}={val}' for col, val in row.items() if pd.notna(val)),
             axis=1,
         )
-        df = df[*VCF_HEADER_COLS, *sample_ids]
+        df = df[[*VCF_HEADER_COLS, *sample_ids]]
 
         vcf_target = luigi.LocalTarget(is_tmp=True, format=luigi.format.Nop)
         with vcf_target.open('w') as f:
