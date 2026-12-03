@@ -522,8 +522,8 @@ class EntriesSv(BaseEntries):
         ('sr', models.UInt16Field(null=True, blank=True)),
         ('jq', models.UInt16Field(null=True, blank=True)),
         ('bd', models.UInt16Field(null=True, blank=True)),
-        ('cipos', models.UInt16Field(null=True, blank=True)),
-        ('ciend', models.UInt16Field(null=True, blank=True)),
+        ('cipos', models.TupleField([models.Int16Field(null=True, blank=True), models.Int16Field(null=True, blank=True)])),
+        ('ciend', models.TupleField([models.Int16Field(null=True, blank=True), models.Int16Field(null=True, blank=True)])),
         ('pos', models.UInt32Field(null=True, blank=True)),
         ('end', models.UInt32Field(null=True, blank=True)),
     ]
