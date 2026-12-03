@@ -58,7 +58,7 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             output_type='v',
         )
         df = self.import_vcf(matched_target)
-        if 'CHR2' not in df:
+        if 'CHR2' in df:
             df['CHR2'] = df['CHR2'].fillna(df['#CHROM'])
         else:
             df['CHR2'] = df['#CHROM']
@@ -204,12 +204,14 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
     def _format_sample_field(field, value):
         if field == 'sampleId':
             return field, value
-        if field == 'vf':
-            return field, tuple(map(int, value.split(','))) if value else (None, None)
-        if value is None:
+        if field in ('vf', 'cipos', 'ciend'):
+            return field, tuple(map(int, value.split(','))) if pd.notna(value) else (None, None)
+        if pd.isna(value):
             return field, None
         if field == 'gt':
             return field, sum(map(int, value.split('/')))
+        if field in ('pr', 'sr'):
+            return field, int(value.split(',')[1])
         return field, int(value)
 
     @classmethod
