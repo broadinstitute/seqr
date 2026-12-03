@@ -20,11 +20,32 @@ class Migration(migrations.Migration):
             model_name='entriessv',
             name='calls',
         ),
-        migrations.AddField(
-            model_name='entriessv',
-            name='calls',
-            field=clickhouse_backend.models.ArrayField(base_field=clickhouse_search.backend.fields.NamedTupleField(base_fields=[('sampleId', clickhouse_backend.models.StringField()), ('gt', clickhouse_backend.models.Enum8Field(blank=True, choices=[(0, 'REF'), (1, 'HET'), (2, 'HOM')], null=True)), ('cn', clickhouse_backend.models.UInt8Field(blank=True, null=True)), ('gq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('qs', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('vf', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.UInt16Field())), ('pr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('sr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('jq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('bd', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('cipos', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('ciend', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('pos', clickhouse_backend.models.UInt32Field(blank=True, null=True)), ('end', clickhouse_backend.models.UInt32Field(blank=True, null=True))]), default=[]),
-            preserve_default=False,
+        migrations.RunSQL(
+            """ALTER TABLE `GRCh38/SV/entries` ADD COLUMN `calls` Array(Tuple(
+            sampleId String,
+            gt Nullable(Enum8('REF' = 0, 'HET' = 1, 'HOM' = 2)),
+            cn Nullable(UInt8),
+            gq Nullable(UInt16),
+            qs Nullable(UInt16),
+            vf Array(UInt16),
+            pr Nullable(UInt16),
+            sr Nullable(UInt16),
+            jq Nullable(UInt16),
+            bd Nullable(UInt16),
+            cipos Array(Int16),
+            ciend Array(Int16),
+            pos Nullable(UInt32),
+            end Nullable(UInt32)
+            )) AFTER `sample_type`;""",
+            hints={'clickhouse': True},
+            state_operations=[
+                migrations.AddField(
+                    model_name='entriessv',
+                    name='calls',
+                    field=clickhouse_backend.models.ArrayField(base_field=clickhouse_search.backend.fields.NamedTupleField(base_fields=[('sampleId', clickhouse_backend.models.StringField()), ('gt', clickhouse_backend.models.Enum8Field(blank=True, choices=[(0, 'REF'), (1, 'HET'), (2, 'HOM')], null=True)), ('cn', clickhouse_backend.models.UInt8Field(blank=True, null=True)), ('gq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('qs', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('vf', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.UInt16Field())), ('pr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('sr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('jq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('bd', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('cipos', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('ciend', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('pos', clickhouse_backend.models.UInt32Field(blank=True, null=True)), ('end', clickhouse_backend.models.UInt32Field(blank=True, null=True))]), default=[]),
+                    preserve_default=False,
+                ),
+            ],
         ),
         migrations.CreateModel(
             name='EntriesToProjectGtStatsSv',
