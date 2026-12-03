@@ -321,15 +321,15 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                     'sign': 1,
                 },
                 {
-                    'variantId': 'DRAGEN:GAIN:chr1:257661-263672-1',
+                    'variantId': 'DRAGEN:GAIN:chr1:257661-263660-1',
                     'project_guid': 'R0115_test_project2',
                     'family_guid': 'family_2_1',
                     'sample_type': 'WGS',
                     'xpos': 1000257660,
-                    'xposEnd': 1000263672,
+                    'xposEnd': 1000263666,
                     'liftedOverChrom': None,
                     'liftedOverPos': None,
-                    'liftedOverEnd': 233423,
+                    'liftedOverEnd': 233417,
                     'filters': [],
                     'calls': [
                         {
@@ -338,7 +338,7 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                             'cn': 3,
                             'gq': None,
                             'pos': 257660,
-                            'end': 263672,
+                            'end': 263660,
                             'qs': 293,
                             'vf': None,
                             'pr': None,
