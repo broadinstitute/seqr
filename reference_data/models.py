@@ -491,7 +491,7 @@ class GeneConstraint(TranscriptMetadataModel):
         ).order_by('is_mane_select').values_list('gene_id', 'id')).values())
         # add _rank fields
         for field, order in [('mis_z', -1), ('pLI', -1), ('louef', 1)]:
-            rank_field = '{}_rank'.format(field)
+            rank_field = f'{field}_rank'
             rank = 0
             for record in sorted(records, key=lambda record: (
                 record[field] is None, order * (record[field] or 0), record['transcript_id'] in preferred_ids,
