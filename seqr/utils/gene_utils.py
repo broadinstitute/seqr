@@ -158,7 +158,7 @@ def get_transcripts_with_constraints(genes, transcript_ids=None):
     transcript_filter = PREFERRED_TRANSCRIPT_Q & Q(transcript__gene__in=genes)
     if transcript_ids:
         transcript_filter |= Q(transcript__transcript_id__in=transcript_ids)
-    total_genes = GeneConstraint.objects.filter(PREFERRED_TRANSCRIPT_Q).values('transcript__gene_id').distinct().count()
+    total_genes = GeneConstraint.objects.values('transcript__gene_id').distinct().count()
 
     transcripts = {}
     for constraints in get_json_for_queryset(
