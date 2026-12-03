@@ -3,14 +3,6 @@ import subprocess  # nosec B404
 import numpy as np
 import pandas as pd
 
-from loading_pipeline.lib.annotations.enums import (
-    COMPLEX_SUBTYPES_WITH_DUP,
-    COMPLEX_SUBTYPES_WITH_DUP_ADJUSTED_INVERSION,
-    COMPLEX_SUBTYPES_WITH_INSERTION,
-    COMPLEX_SUBTYPES_WITH_OTHER_INVERSION,
-    SV_CONSEQUENCE_RANKS,
-)
-
 LOF = 'LOF'
 INT_EXON_DUP = 'INTRAGENIC_EXON_DUP'
 COPY_GAIN = 'COPY_GAIN'
@@ -20,32 +12,26 @@ INTRONIC = 'INTRONIC'
 PARTIAL_EXON_DUP = 'PARTIAL_EXON_DUP'
 INV_SPAN = 'INV_SPAN'
 UTR = 'UTR'
-MSV_EXON_OVERLAP = 'MSV_EXON_OVERLAP'
 PROMOTER = 'PROMOTER'
 BREAKEND_EXON = 'BREAKEND_EXONIC'
 NEAREST_TSS = 'NEAREST_TSS'
 
-PROMOTER_WINDOW = 1000
-
-MSV_EXON_OVERLAP_CLASSIFICATIONS = {
+SV_CONSEQUENCE_RANKS = [
     LOF,
     INT_EXON_DUP,
-    DUP_PARTIAL,
     PARTIAL_EXON_DUP,
     COPY_GAIN,
+    DUP_PARTIAL,
+    INV_SPAN,
+    UTR,
+    PROMOTER,
     TSS_DUP,
-}
-COMPLEX_SUBTYPES_WITH_DISPERSED_DUP = {
-    *COMPLEX_SUBTYPES_WITH_DUP_ADJUSTED_INVERSION,
-    *COMPLEX_SUBTYPES_WITH_DUP,
-}
-COMPLEX_SUBTYPES_WITH_MERGED_NEAREST_TSS = {
-    *COMPLEX_SUBTYPES_WITH_INSERTION,
-    *COMPLEX_SUBTYPES_WITH_OTHER_INVERSION,
-    'dDUP_iDEL',
-    'dupINVdel',
-    'delINVdup',
-}
+    BREAKEND_EXON,
+    INTRONIC,
+    NEAREST_TSS,
+]
+
+PROMOTER_WINDOW = 1000
 
 
 def run_command(cmd: list[str]):
@@ -66,18 +52,15 @@ def annotate_gene_consequences(
     #     - Returns gene ID instead of gene symbol
     #     - Does not annotate the consequences that are later dropped by seqr:
     #       PARTIAL_DISPERSED_DUP, NONCODING_SPAN, NONCODING_BREAKPOINT, and INTERGENIC
-    #     - Does not handle cases for CPX_TYPE inputs that are not allowed through the input validation:
-    #       CTX_PP/QQ, CTX_PQ_QP, and CTX_INV
+    #     - Skips annotations for unsupported SVTYPE of CNV
+    #     - Only handle cases for the possible constructed CPX_TYPEs: dDUP and dDUP_iDEL
 
     transcripts, features = _load_annotations(gencode_df)
     segments = _segments(df)
     transcript_consequences = _transcript_consequences(segments, transcripts, features)
 
     regulatory_segments = segments[
-        ~(
-            (segments['segment_type'] == 'DUP')
-            & segments['complex_type'].isin(COMPLEX_SUBTYPES_WITH_DISPERSED_DUP)
-        )
+        ~((segments['segment_type'] == 'DUP') & segments['complex_type'].notna())
     ]
     promoter_genes = _promoter_overlaps(regulatory_segments, transcripts).set_index(
         ['variant', 'geneId', 'transcriptId'],
@@ -137,7 +120,8 @@ def _load_annotations(gencode_df):
 
 def _complex_segments(df):
     segments = (
-        df['CPX_INTERVALS']
+        df['svDetail']
+        .str['cpxIntervals']
         .explode()
         .rename_axis('variant')
         .reset_index(name='interval')
@@ -147,110 +131,66 @@ def _complex_segments(df):
         contig='chr' + segments['interval'].str['chrom'],
         start=segments['interval'].str['start'],
         end=segments['interval'].str['end'],
-        complex_type=segments['variant'].map(df['sv_type_detail']),
+        complex_type=segments['variant'].map(df['svDetail'].str['typeDetail']),
     ).drop(columns='interval')
-
-    segments = segments[
-        ~(
-            (segments['segment_type'] == 'INV')
-            & segments['complex_type'].isin(
-                {
-                    *COMPLEX_SUBTYPES_WITH_DUP,
-                    *COMPLEX_SUBTYPES_WITH_INSERTION,
-                },
-            )
-        )
-        & ~(
-            (segments['segment_type'] == 'INS')
-            & (segments['complex_type'] == 'INS_iDEL')
-        )
-    ]
-
-    is_dup_adjusted_inversion = (segments['segment_type'] == 'INV') & (
-        segments['complex_type'].isin(COMPLEX_SUBTYPES_WITH_DUP_ADJUSTED_INVERSION)
+    dups = df[df['svDetail'].str['typeDetail'] == 'dDUP']
+    dups['END'] = dups['END'].astype(int)
+    dups['END2'] = dups['END2'].astype(int)
+    dups['POS2'] = dups['POS2'].astype(int)
+    dup_interval = dups['svDetail'].str['cpxIntervals'].str[0]
+    copied_from_pos = (
+        (dup_interval.str['chrom'] == dups['#CHROM'].str.removeprefix('chr'))
+        & (dup_interval.str['start'] == dups['POS2'])
+        & (dup_interval.str['end'] == dups['POS'])
     )
-    dups = segments[segments['segment_type'] == 'DUP']
-    inversion_start = dups['variant'].map(
-        segments[is_dup_adjusted_inversion].set_index('variant')['start'],
+    insertion_sites = pd.DataFrame(
+        {
+            'variant': dups.index,
+            'segment_type': 'INS',
+            'contig': dups['#CHROM'].mask(copied_from_pos, dups['CHR2']),
+            'start': dups['POS'].mask(
+                copied_from_pos,
+                dups[['END', 'END2']].min(axis=1),
+            ),
+            'end': (dups['POS'] + 1).mask(
+                copied_from_pos,
+                dups[['END', 'END2']].max(axis=1),
+            ),
+            'complex_type': 'dDUP',
+        },
     )
-    trims_end = dups['start'] > inversion_start
-    new_end = dups[trims_end].set_index('variant')['start']
-    new_start = dups[inversion_start.notna() & ~trims_end].set_index('variant')['end']
-
-    return segments.assign(
-        start=segments['variant']
-        .map(new_start)
-        .where(is_dup_adjusted_inversion)
-        .fillna(segments['start']),
-        end=segments['variant']
-        .map(new_end)
-        .where(is_dup_adjusted_inversion)
-        .fillna(segments['end']),
-    )
+    return pd.concat([segments, insertion_sites])
 
 
 def _segments(df):
     sv_type = df['SVTYPE']
-    segment_type = sv_type.mask(df['sv_type_detail'] == 'dDUP', 'INS')
     primary = pd.DataFrame(
         {
             'variant': df.index,
-            'segment_type': segment_type,
+            'segment_type': sv_type,
             'contig': df['#CHROM'],
             'start': df['POS'],
             'end': df['END']
             .astype(int)
             .case_when(
                 [
-                    (segment_type == 'INS', df['POS'] + 1),
-                    (segment_type.isin(['BND', 'CTX']), df['POS']),
+                    (sv_type == 'INS', df['POS'] + 1),
+                    (sv_type.isin(['BND', 'CTX']), df['POS']),
                 ],
             ),
-            'complex_type': df['sv_type_detail'],
+            'complex_type': None,
         },
     )
     primary_segments = primary[primary['segment_type'] != 'CPX']
 
-    breakends = df[sv_type == 'BND']
-    if 'CHR2' in breakends:
-        same_chrom = breakends['CHR2'].isna()
-        breakends['CHR2'] = breakends['CHR2'].fillna(breakends['#CHROM'])
-    else:
-        same_chrom = True
-        breakends['CHR2'] = breakends['#CHROM']
-    if 'END2' in breakends:
-        breakends['END2'] = breakends['END2'].fillna(df['POS']).astype(int)
-    else:
-        breakends['END2'] = breakends['POS']
-    sv_len = pd.to_numeric(breakends['SVLEN'])
-    second_breakend = breakends['END2'].case_when(
-        [
-            (
-                same_chrom & (sv_len > 0),
-                breakends['POS'] + sv_len,
-            ),
-        ],
-    )
-    second_breakend = second_breakend[
-        ~(same_chrom & (second_breakend == breakends['POS']))
-    ]
+    second_breakend = df[(sv_type == 'BND') & df['END'].notna()]
     second_breakend_segments = primary.loc[second_breakend.index].assign(
-        contig=breakends['CHR2'],
-        start=second_breakend,
-        end=second_breakend,
+        contig=second_breakend['CHR2'],
+        start=second_breakend['END'].astype(int),
+        end=second_breakend['END'].astype(int),
     )
 
     translocations = df[sv_type == 'CTX']
-    translocations['CHR2'] = (
-        translocations['CHR2'].fillna(translocations['#CHROM'])
-        if 'CHR2' in translocations
-        else translocations['#CHROM']
-    )
-    translocations['END2'] = (
-        translocations['END2'].fillna(translocations['POS']).astype(int)
-        if 'END2' in translocations
-        else translocations['POS']
-    )
     translocation_segments = [
         primary.loc[translocations.index].assign(
             contig=contig,
@@ -258,15 +198,14 @@ def _segments(df):
             end=position,
         )
         for contig, position in [
-            (translocations['#CHROM'], translocations['END'].astype(int)),
-            (
-                translocations['CHR2'],
-                translocations['END2'].fillna(df['POS']).astype(int),
-            ),
-            (
-                translocations['CHR2'],
-                translocations['END2'].fillna(df['POS']).astype(int) + 1,
-            ),
+            (translocations['CHR2'], translocations['END2'].astype(int)),
+            *[
+                (bp.str['chrom'], bp.str['pos'])
+                for _, bp in pd.DataFrame(
+                    translocations['svDetail'].str['additionalBreakpoints'].tolist(),
+                    index=translocations.index,
+                ).items()
+            ],
         ]
     ]
 
@@ -365,7 +304,7 @@ def _transcript_consequences(segments, transcripts, features):
         ],
     )
     transcript_overlaps.loc[
-        segment_type.isin(['DUP', 'CNV']),
+        segment_type == 'DUP',
         'majorConsequence',
     ] = transcript_overlaps['majorConsequence'].case_when(
         [
@@ -405,16 +344,8 @@ def _transcript_consequences(segments, transcripts, features):
     )
 
     transcript_overlaps.loc[
-        (segment_type == 'CNV')
-        & transcript_overlaps['majorConsequence'].isin(
-            MSV_EXON_OVERLAP_CLASSIFICATIONS,
-        ),
-        'majorConsequence',
-    ] = MSV_EXON_OVERLAP
-
-    transcript_overlaps.loc[
         (segment_type == 'DUP')
-        & transcript_overlaps['complex_type'].isin(COMPLEX_SUBTYPES_WITH_DISPERSED_DUP)
+        & transcript_overlaps['complex_type'].notna()
         & ~spans_transcript,
         'majorConsequence',
     ] = None
@@ -447,7 +378,7 @@ def _promoter_overlaps(segments, transcripts):
 
 
 def _nearest_tss_consequences(segments, transcripts):
-    is_merged = segments['complex_type'].isin(COMPLEX_SUBTYPES_WITH_MERGED_NEAREST_TSS)
+    is_merged = segments['complex_type'] == 'dDUP_iDEL'
     merged_segments = segments[is_merged].groupby('variant')
     segments = segments.assign(
         contig=segments['contig'].mask(
@@ -500,7 +431,8 @@ def match_gnomad_af(variants_df, gnomad_df):
     #     - BND ratio filter dropped: DRAGEN BNDs lack SVLEN; INS_ratio is always None
     #     - CNV tie-break by lex-smallest ref_svid instead of R1's input-order pick
 
-    variants_df['SVLEN'] = variants_df['SVLEN'].astype(int)
+    variants_df['END'] = variants_df['END'].astype(int)
+    variants_df['SVLEN'] = pd.to_numeric(variants_df['SVLEN'])
     variant_is_breakpoint = variants_df['SVTYPE'].isin(BREAKPOINT_SV_TYPES)
     gnomad_is_breakpoint = gnomad_df['SVTYPE'].isin(BREAKPOINT_SV_TYPES)
 
@@ -562,7 +494,6 @@ def _best_overlap_matches(variants_df, gnomad_df):
 def _best_breakpoint_matches(variants_df, gnomad_df):
     pairs = _closest_pairs(
         variants_df.replace({'SVTYPE': {'CTX': 'BND'}}).assign(
-            # Differs from svtk vcf2bed, which uses END rather than a 1bp interval for INS - revisit once using DRAGEN
             END=variants_df['POS'] + 1,
         ),
         gnomad_df.replace({'SVTYPE': {'CTX': 'BND'}}),

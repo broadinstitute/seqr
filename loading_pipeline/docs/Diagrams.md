@@ -55,14 +55,20 @@
                      LoadClickhouseEntries
 ```
 
-# SV Pipeline flow, as of October 2026
+# SV Pipeline flow, as of December 2026
 
 ```
-     WriteMetadataForSvRunTask      WriteExistingVariantsParquetTask
-               |                                  |
-               v                                  v
-        WriteCombinedSvVcf            WriteExistingVariantsVcfTask
-               |__________________________________|
+               WriteMetadataForSvRunTask      
+                           |
+             ______________+____________             
+             |                         |
+             v                         v
+SingleSampleVCFTask(1)...   SingleSampleVCFTask(N)
+             |_________________________|             WriteExistingVariantsParquetTask
+                         |                                         |
+                         v                                         v
+               WriteCombinedSvVcf                   WriteExistingVariantsVcfTask
+                         |_________________________________________|
                                 |                              
                                 v
                      WriteDeduplicatedSvVcfTask
