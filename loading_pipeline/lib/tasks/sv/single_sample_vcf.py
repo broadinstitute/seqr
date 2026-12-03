@@ -97,22 +97,14 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         for target in self.input():
             target.localize()
 
-        filtered_target = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(
-            ['view', '--regions', ','.join(CONTIGS), '-e', 'GT="ref"'],
-            filtered_target,
-            [self.input()[0]],
-            output_type='u',
-        )
-
+        target = self.input()[0]
         normalize_gt_params = self.normalize_gt_params()
         if normalize_gt_params:
             normalized_target = luigi.LocalTarget(is_tmp=True)
             self.run_bcftools(
                 ['+setGT'],
                 normalized_target,
-                [filtered_target],
-                output_type='u',
+                [target],
                 plugin_options=[
                     '--',
                     '--target-gt',
@@ -123,7 +115,15 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
                     normalize_gt_params[1],
                 ],
             )
-            filtered_target = normalized_target
+            target = normalized_target
+
+        filtered_target = luigi.LocalTarget(is_tmp=True)
+        self.run_bcftools(
+            ['view', '--regions', ','.join(CONTIGS), '-i', 'GT="alt"'],
+            filtered_target,
+            [target],
+            output_type='u',
+        )
 
         vcf_target = luigi.LocalTarget(is_tmp=True)
         self.run_bcftools(
