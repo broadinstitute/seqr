@@ -32,6 +32,7 @@ INFO_ENTRY_FIELDS = {
     'bd': 'BND_DEPTH',
     'jq': 'JUNCTION_QUAL',
 }
+TUPLE_FIELDS = ('vf', 'cipos', 'ciend')
 
 
 @luigi.util.inherits(BaseLoadingRunParams)
@@ -144,7 +145,12 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             lambda row: sorted(
                 row['calls']
                 + [
-                    {**dict.fromkeys(row['calls'][0]), 'sampleId': s, 'gt': 0}
+                    {
+                        **dict.fromkeys(row['calls'][0]),
+                        **dict.fromkeys(TUPLE_FIELDS, (None, None)),
+                        'sampleId': s,
+                        'gt': 0,
+                    }
                     for s in metadata_json['family_samples'][row['family_guid']]
                     if s not in {c['sampleId'] for c in row['calls']}
                 ],
@@ -161,6 +167,7 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             lambda row: [
                 {
                     'sampleId': s,
+                    **dict.fromkeys(TUPLE_FIELDS),
                     **{k: row.get(field) for k, field in INFO_ENTRY_FIELDS.items()},
                     **dict(
                         zip(
@@ -204,7 +211,7 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
     def _format_sample_field(field, value):
         if field == 'sampleId':
             return field, value
-        if field in ('vf', 'cipos', 'ciend'):
+        if field in TUPLE_FIELDS:
             return field, tuple(map(int, value.split(','))) if pd.notna(value) else (None, None)
         if pd.isna(value):
             return field, None
