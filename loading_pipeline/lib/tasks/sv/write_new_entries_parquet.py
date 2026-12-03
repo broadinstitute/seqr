@@ -161,7 +161,7 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             lambda row: [
                 {
                     'sampleId': s,
-                    **{k: row[field] for k, field in INFO_ENTRY_FIELDS.items()},
+                    **{k: row.get(field) for k, field in INFO_ENTRY_FIELDS.items()},
                     **dict(
                         zip(
                             row['FORMAT'].lower().split(':'),

@@ -216,6 +216,8 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
     @classmethod
     def _resolve_breakends(cls, df: pd.DataFrame) -> pd.DataFrame:
+        if 'MATEID' not in df:
+            return df
         is_resolved_breakend = (df['SVTYPE'] == 'BND') & df['MATEID'].isin(df['ID'])
         breakends = df[is_resolved_breakend]
         mate = (
@@ -229,6 +231,8 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
             END=mate['POS'],
         )
 
+        if 'EVENT' not in junctions:
+            junctions['EVENT'] = None
         is_insertion = (
             junctions['EVENT'].isna()
             & (junctions['#CHROM'] == junctions['CHR2'])
