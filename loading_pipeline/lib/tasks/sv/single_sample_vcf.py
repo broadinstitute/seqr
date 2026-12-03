@@ -70,6 +70,8 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     sample_id = luigi.Parameter()
     rand_id = luigi.Parameter()
 
+    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['view', '-e', 'GT="ref"']
+
     INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         'CIEND': ('2', 'Integer'),
         'CIPOS': ('2', 'Integer'),
@@ -81,21 +83,6 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         'GT': ('1', 'String'),
     }
-
-    @property
-    def OUTPUT_COMMAND_ARGS(self):
-        return [
-            'annotate',
-            '-x',
-            ','.join(
-                [
-                    *(f'^INFO/{field}' for field in self.INFO_FIELDS),
-                    *(f'^FORMAT/{field}' for field in self.FORMAT_FIELDS),
-                ],
-            ),
-            '--set-id',
-            f'%ID-{self.rand_id}',
-        ]
 
     def requires(self) -> list[luigi.Task]:
         return [
@@ -118,11 +105,24 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         return [self.export_vcf(df, [self.sample_id], header_rows)]
 
     def preprocess_vcf(self, input_target: luigi.LocalTarget) -> luigi.LocalTarget:
+        filtered_target = luigi.LocalTarget(is_tmp=True)
+        self.run_bcftools(
+            ['view', '--regions', ','.join(CONTIGS)],
+            filtered_target,
+            [input_target],
+            output_type='u',
+        )
         annotated_target = luigi.LocalTarget(is_tmp=True)
         self.run_bcftools(
-            ['view', '--regions',  ','.join(CONTIGS), '-e', 'GT="ref"'],
+            [
+                'annotate',
+                '-x',
+                ','.join([f'^FORMAT/{field}' for field in self.FORMAT_FIELDS]),
+                '--set-id',
+                f'%ID-{self.rand_id}',
+            ],
             annotated_target,
-            [input_target],
+            [filtered_target],
             output_type='v',
         )
         return annotated_target
