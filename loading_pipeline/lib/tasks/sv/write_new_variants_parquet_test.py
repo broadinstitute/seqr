@@ -42,6 +42,16 @@ EXISTING_SV_VARIANT_IDS = [
     'CPX_chr1_251',
     'CPX_chrX_251',
     'CPX_chrX_252',
+    'DEL_chr2_17',
+    'DEL_chr2_31',
+    'DUP_chr4_44',
+    'DEL_chr4_60',
+    'DEL_chr8_26',
+    'DEL_chrX_16',
+    'DUP_chr6_15',
+    'DUP_chr12_5',
+    'DUP_chr17_21',
+    'INS_chrY_4',
 ]
 
 
@@ -68,6 +78,16 @@ def _write_existing_variants_parquet_fixture() -> None:
                 1181074952,
                 23002781000,
                 23002781780,
+                2030118625,
+                2061463950,
+                4088201722,
+                4120332606,
+                8052332040,
+                23031203620,
+                6029916118,
+                12009689307,
+                17041268412,
+                24007412388,
             ],
             'xpos': [
                 1000180928,
@@ -80,6 +100,16 @@ def _write_existing_variants_parquet_fixture() -> None:
                 1180540234,
                 23002712428,
                 23002781715,
+                2030118442,
+                2061404226,
+                4088200310,
+                4120330514,
+                8052330100,
+                23031201553,
+                6029910401,
+                12009640117,
+                17041230799,
+                24007412388,
             ],
             'svType': [
                 b'BND',
@@ -92,6 +122,16 @@ def _write_existing_variants_parquet_fixture() -> None:
                 b'CPX',
                 b'INV',
                 b'CPX',
+                b'DEL',
+                b'DEL',
+                b'DUP',
+                b'DEL',
+                b'DEL',
+                b'DEL',
+                b'DUP',
+                b'DUP',
+                b'DUP',
+                b'INS',
             ],
         },
     ).to_parquet(path)
@@ -157,7 +197,7 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
             [
                 {
                     'key': 727,
-                    'variantId': 'DEL_chr1_12-1',
+                    'variantId': 'DRAGEN:LOSS:chr1:413969-451000-3',
                     'svType': 'DEL',
                     'svDetail': '{}',
                     'predictions': {'strvctvre': 0.103},
@@ -172,9 +212,9 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
                 },
                 {
                     'key': 728,
-                    'variantId': 'INS_chr1_65-1',
+                    'variantId': 'DRAGEN:INS:241:0:0:0:0:0-1',
                     'svType': 'INS',
-                    'svDetail': '{"typeDetail": "ME:ALU"}',
+                    'svDetail': '{}',
                     'predictions': {'strvctvre': None},
                     'populations': {
                         'gnomad_svs': {
@@ -196,9 +236,9 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
                 },
                 {
                     'key': 729,
-                    'variantId': 'CPX_chr1_22-1',
+                    'variantId': 'DRAGEN:BND:411:0:1:1:1:0:0-2',
                     'svType': 'CPX',
-                    'svDetail': '{"cpxIntervals": [{"chrom": "1", "start": 6558902, "end": 6559723, "type": "INV"}, {"chrom": "1", "start": 6559655, "end": 6559723, "type": "DUP"}], "typeDetail": "INVdup"}',
+                    'svDetail': '{"cpxIntervals": [{"chrom": "1", "start": 6558897, "end": 6559316, "type": "DUP"}], "typeDetail": "dDUP"}',
                     'predictions': {'strvctvre': None},
                     'populations': {'gnomad_svs': None},
                     'sortedGeneConsequences': [
