@@ -105,7 +105,7 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
         self,
         mock_random: Mock,
     ) -> None:
-        mock_random.randint.side_effect = range(1, 10)
+        mock_random.randint.side_effect = range(1, 100)
         _write_existing_variants_parquet_fixture()
         copy_project_pedigree_to_mocked_dir(
             TEST_PEDIGREE_5,

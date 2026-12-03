@@ -70,7 +70,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     sample_id = luigi.Parameter()
     rand_id = luigi.Parameter()
 
-    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['view', '-e', 'GT="ref"']
+    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['sort']
 
     INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
         'CIEND': ('2', 'Integer'),
@@ -107,7 +107,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     def preprocess_vcf(self, input_target: luigi.LocalTarget) -> luigi.LocalTarget:
         filtered_target = luigi.LocalTarget(is_tmp=True)
         self.run_bcftools(
-            ['view', '--regions', ','.join(CONTIGS)],
+            ['view', '--regions', ','.join(CONTIGS), '-e', 'GT="ref"'],
             filtered_target,
             [input_target],
             output_type='u',
@@ -118,8 +118,6 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
                 'annotate',
                 '-x',
                 ','.join([f'^FORMAT/{field}' for field in self.FORMAT_FIELDS]),
-                '--set-id',
-                f'%ID-{self.rand_id}',
             ],
             annotated_target,
             [filtered_target],
@@ -127,10 +125,10 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         )
         return annotated_target
 
-    @classmethod
-    def process_vcf_df(cls, df: pd.DataFrame) -> pd.DataFrame:
+    def process_vcf_df(self, df: pd.DataFrame) -> pd.DataFrame:
         if 'SVLEN' in df:
             df['SVLEN'] = pd.to_numeric(df['SVLEN']).abs()
+        df['ID'] = df['ID'] + f'-{self.rand_id}'
         return df
 
     @staticmethod
@@ -204,10 +202,9 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
         return target
 
-    @classmethod
-    def process_vcf_df(cls, df: pd.DataFrame) -> pd.DataFrame:
+    def process_vcf_df(self, df: pd.DataFrame) -> pd.DataFrame:
         df.loc[df['SVTYPE'] == 'INS', 'END'] = df['POS']
-        df = cls._resolve_breakends(df)
+        df = self._resolve_breakends(df)
         df['REF'] = 'N'
         df['ALT'] = '<' + df['SVTYPE'] + '>'
         return super().process_vcf_df(df)
@@ -323,8 +320,7 @@ class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
     def output_suffix(self) -> str:
         return 'cnv_norm'
 
-    @classmethod
-    def process_vcf_df(cls,  df: pd.DataFrame) -> pd.DataFrame:
+    def process_vcf_df(self,  df: pd.DataFrame) -> pd.DataFrame:
         df['SVTYPE'] = df['ALT'].str.strip('<>')
         df['QUAL'] = (df['QUAL'].astype(int) * 1000 / 150).round().astype(int)
         return super().process_vcf_df(df)
