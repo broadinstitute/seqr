@@ -251,7 +251,7 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                     'liftedOverChrom': '2',
                     'liftedOverPos': 30341308,
                     'liftedOverEnd': 30341491,
-                    'filters': ['SampleFT'],
+                    'filters': [],
                     'calls': [
                         {
                             'sampleId': 'RGP_164_1',
@@ -330,7 +330,7 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                     'liftedOverChrom': None,
                     'liftedOverPos': None,
                     'liftedOverEnd': 233423,
-                    'filters': ['cnvLength'],
+                    'filters': [],
                     'calls': [
                         {
                             'sampleId': 'RGP_164_1',
