@@ -753,10 +753,10 @@ def _prioritized_gene_sort(gene_ids, families):
 OMIM_SORT = 'in_omim'
 GENE_SORTS = {
     'constraint': lambda gene_ids, _: {
-        agg['transcript__gene__gene_id']: agg['mis_z_rank'] + agg['louef_rank'] for agg in GeneConstraint.objects.filter(
+        gene_id: mis_z_rank + louef_rank for gene_id, mis_z_rank, louef_rank in GeneConstraint.objects.filter(
             PREFERRED_TRANSCRIPT_Q, transcript__gene__gene_id__in=gene_ids,
             mis_z_rank__isnull=False, louef_rank__isnull=False,
-        ).order_by('transcript__is_mane_select').values('transcript__gene__gene_id', 'mis_z_rank', 'louef_rank')
+        ).order_by('transcript__is_mane_select').values_list('transcript__gene__gene_id', 'mis_z_rank', 'louef_rank')
     },
     OMIM_SORT: lambda gene_ids, _: set(Omim.objects.filter(
         gene__gene_id__in=gene_ids, phenotype_mim_number__isnull=False,
