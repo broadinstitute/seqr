@@ -74,7 +74,7 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
             ),
         )
         export_json = convert_ndarray_to_list(df.to_dict('records'))
-        self.assertEqual(len(export_json), 2)
+        self.assertEqual(len(export_json), 5)
         self.assertEqual(
             export_json[:1],
             [
@@ -84,11 +84,11 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                     'family_guid': 'family_2_1',
                     'sample_type': 'WGS',
                     'xpos': 1000180929,
-                    'xposEnd': 5000020404,
+                    'xposEnd': 5000180929,  # truvari BND handling drops END when it is less than POS
                     'liftedOverChrom': '1',
                     'liftedOverPos': 10368,
-                    'liftedOverEnd': 20404,
-                    'filters': ['HIGH_SR_BACKGROUND', 'UNRESOLVED'],
+                    'liftedOverEnd': 181044,
+                    'filters': ['MaxDepth'],
                     'calls': [
                         {
                             'sampleId': 'RGP_164_1',
@@ -98,15 +98,29 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                             'pos': None,
                             'end': None,
                             'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
                         },
                         {
                             'sampleId': 'RGP_164_2',
                             'gt': 1,
                             'cn': None,
-                            'gq': 31,
+                            'gq': 389,
                             'pos': 180929,
-                            'end': 20404,
-                            'qs': 657,
+                            'end': 180929,
+                            'qs': 389,
+                            'vf': [55, 25],
+                            'pr': 12,
+                            'sr': 18,
+                            'jq': None,
+                            'bd': 45,
+                            'cipos': [None, None],
+                            'ciend': [None, None],
                         },
                         {
                             'sampleId': 'RGP_164_3',
@@ -116,6 +130,13 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                             'pos': None,
                             'end': None,
                             'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
                         },
                         {
                             'sampleId': 'RGP_164_4',
@@ -125,6 +146,13 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                             'pos': None,
                             'end': None,
                             'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
                         },
                     ],
                     'sign': 1,

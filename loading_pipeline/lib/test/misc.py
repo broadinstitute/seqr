@@ -14,6 +14,8 @@ def convert_ndarray_to_list(obj):
         return {k: convert_ndarray_to_list(v) for k, v in obj.items()}
     if isinstance(obj, list):
         return [convert_ndarray_to_list(item) for item in obj]
+    if isinstance(obj, float) and np.isnan(obj):
+        return None
     return obj
 
 
