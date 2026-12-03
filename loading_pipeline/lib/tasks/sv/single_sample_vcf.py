@@ -35,6 +35,7 @@ class SingleSampleVCFTask(BaseVCFTask):
                 pathname=self.path_template.replace('*', f'{sample_id}.sv'),
                 output_filename=output_filename,
                 sample_id=self.sample_id,
+                vcf_sample_id=self.vcf_sample_id,
                 rand_id=rand_id,
                 is_male=self.is_male,
             ),
@@ -42,6 +43,7 @@ class SingleSampleVCFTask(BaseVCFTask):
                 pathname=self.path_template.replace('*', f'{sample_id}.cnv'),
                 output_filename=output_filename,
                 sample_id=self.sample_id,
+                vcf_sample_id=self.vcf_sample_id,
                 rand_id=rand_id,
             ),
         ]
@@ -61,6 +63,9 @@ class SingleSampleVCFTask(BaseVCFTask):
         return f'{output_filename}.norm.vcf.gz'
 
     def prepare_vcf_inputs(self) -> list[luigi.LocalTarget]:
+        for targets in self.input():
+            for target in targets:
+                target.localize()
         return [targets[0] for targets in self.input()]
 
 
@@ -68,6 +73,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
     pathname = luigi.Parameter()
     output_filename = luigi.Parameter()
     sample_id = luigi.Parameter()
+    vcf_sample_id = luigi.Parameter()
     rand_id = luigi.Parameter()
 
     OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['sort']
@@ -150,6 +156,8 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         if 'SVLEN' in df:
             df['SVLEN'] = pd.to_numeric(df['SVLEN']).abs()
         df['ID'] = df['ID'] + f'-{self.rand_id}'
+        if self.vcf_sample_id:
+            df = df.rename(columns={self.vcf_sample_id: self.sample_id})
         return df
 
     @staticmethod

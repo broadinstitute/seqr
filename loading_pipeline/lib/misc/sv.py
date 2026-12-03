@@ -134,6 +134,9 @@ def _complex_segments(df):
         complex_type=segments['variant'].map(df['svDetail'].str['typeDetail']),
     ).drop(columns='interval')
     dups = df[df['svDetail'].str['typeDetail'] == 'dDUP']
+    dups['END'] = dups['END'].astype(int)
+    dups['END2'] = dups['END2'].astype(int)
+    dups['POS2'] = dups['POS2'].astype(int)
     dup_interval = dups['svDetail'].str['cpxIntervals'].str[0]
     copied_from_pos = (
         (dup_interval.str['chrom'] == dups['#CHROM'].str.removeprefix('chr'))
@@ -183,8 +186,8 @@ def _segments(df):
     second_breakend = df[(sv_type == 'BND') & df['END'].notna()]
     second_breakend_segments = primary.loc[second_breakend.index].assign(
         contig=second_breakend['CHR2'],
-        start=second_breakend['END'],
-        end=second_breakend['END'],
+        start=second_breakend['END'].astype(int),
+        end=second_breakend['END'].astype(int),
     )
 
     translocations = df[sv_type == 'CTX']
@@ -428,6 +431,7 @@ def match_gnomad_af(variants_df, gnomad_df):
     #     - BND ratio filter dropped: DRAGEN BNDs lack SVLEN; INS_ratio is always None
     #     - CNV tie-break by lex-smallest ref_svid instead of R1's input-order pick
 
+    variants_df['END'] = variants_df['END'].astype(int)
     variants_df['SVLEN'] = pd.to_numeric(variants_df['SVLEN'])
     variant_is_breakpoint = variants_df['SVTYPE'].isin(BREAKPOINT_SV_TYPES)
     gnomad_is_breakpoint = gnomad_df['SVTYPE'].isin(BREAKPOINT_SV_TYPES)

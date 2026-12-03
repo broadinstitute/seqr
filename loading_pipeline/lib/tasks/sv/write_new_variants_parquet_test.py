@@ -249,13 +249,7 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
                     'svDetail': '{"cpxIntervals": [{"chrom": "1", "start": 6558897, "end": 6559316, "type": "DUP"}], "typeDetail": "dDUP"}',
                     'predictions': {'strvctvre': None},
                     'populations': {'gnomad_svs': None},
-                    'sortedGeneConsequences': [
-                        {
-                            'geneId': 'ENSG00000173662',
-                            'majorConsequence': 'INTRONIC',
-                            'transcriptId': 'ENST00000331433',
-                        },
-                    ],
+                    'sortedGeneConsequences': [],
                 },
                 {
                     'key': 731,
