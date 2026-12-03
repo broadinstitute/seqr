@@ -450,9 +450,9 @@ class GeneConstraint(TranscriptMetadataModel):
     CURRENT_VERSION = '4.1.2'
     URL = f'https://storage.googleapis.com/gcp-public-data--gnomad/release/{CURRENT_VERSION}/constraint/gnomad.v{CURRENT_VERSION}.constraint_metrics.tsv.bgz'
     SCORE_FIELDS = {
-        'mis_z': ('mis.z_score', 'no_exp_mis'),
-        'pLI': ('lof.pLI', 'no_exp_lof'),
-        'louef': ('lof.oe_ci.upper', 'no_exp_lof'),
+        'mis_z': 'mis.z_score',
+        'pLI': 'lof.pLI',
+        'louef': 'lof.oe_ci.upper',
     }
 
     mis_z = models.FloatField(null=True)
@@ -472,12 +472,11 @@ class GeneConstraint(TranscriptMetadataModel):
         if record['transcript'].startswith('ENST'):
             transcript = transcript_id_map.get(record['transcript'])
         if transcript:
-            constraint_flags = json.loads(record['constraint_flags'])
             yield {
                 'transcript_id': transcript,
                 **{
-                    field: float(record[record_field]) if record[record_field] != 'NA' and flag not in constraint_flags else None
-                    for field, (record_field, flag) in cls.SCORE_FIELDS.items()
+                    field: float(record[record_field]) if record[record_field] != 'NA' else None
+                    for field, record_field in cls.SCORE_FIELDS.items()
                 },
             }
         else:
