@@ -262,7 +262,9 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
             POS2=other['POS'].where(~is_inversion, events['POS']),
         )
 
-        events.loc[is_inversion & (events['POS'] <= events['END']), 'SVTYPE'] = 'INV'
+        is_inv = is_inversion & (events['POS'] <= events['END'])
+        events.loc[is_inv, 'SVTYPE'] = 'INV'
+        events.loc[is_inv, 'SVLEN'] = events['END'] - events['POS']
 
         pos_overlaps = events['POS2'] <= events['POS']
         end_overlaps = (events['END2'] <= events['END']).where(

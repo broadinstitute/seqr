@@ -31,6 +31,7 @@ TRUVARI_PARAMS.update(
     },
 )
 TRUVARI_PARAMS['INS'] += ['--pctseq', '0', '--pctovl', '0', '--dup-to-ins']
+TRUVARI_PARAMS['CPX'] += ['--pctovl', '0.5']
 TRUVARI_REFDIST = {
     'BND': 100,
     'CPX': 100,
