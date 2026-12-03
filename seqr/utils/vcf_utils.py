@@ -10,28 +10,44 @@ from seqr.models import Dataset
 BLOCK_SIZE = 65536
 
 BASE_EXPECTED_FORMAT_FIELDS ={
-    'GQ': 'Integer',
     'GT': 'String'
 }
 
 ALL_EXPECTED_FORMAT_FIELDS ={
     'AD': 'Integer',
+    'GQ': 'Integer',
     **BASE_EXPECTED_FORMAT_FIELDS,
 }
 
-# TODO add file type specific column validation
 DATA_TYPE_FORMAT_FIELDS = {
-    f'{Dataset.DATASET_TYPE_SV_CALLS}__sv': BASE_EXPECTED_FORMAT_FIELDS,
-    f'{Dataset.DATASET_TYPE_SV_CALLS}__cnv': BASE_EXPECTED_FORMAT_FIELDS,
+    f'{Dataset.DATASET_TYPE_SV_CALLS}__sv': {
+        'GQ': 'Integer',
+        'VF': 'Integer',
+        'PR': 'Integer',
+        'SR': 'Integer',
+        **BASE_EXPECTED_FORMAT_FIELDS,
+    },
+    f'{Dataset.DATASET_TYPE_SV_CALLS}__cnv': {
+        'CN': 'Integer',
+        **BASE_EXPECTED_FORMAT_FIELDS,
+    },
 }
 
 SV_INFO_FIELDS = {
+    'CIEND': 'Integer',
+    'CIPOS': 'Integer',
     'END': 'Integer',
     'SVLEN': 'Integer',
     'SVTYPE': 'String',
 }
 DATA_TYPE_INFO_FIELDS = {
-    f'{Dataset.DATASET_TYPE_SV_CALLS}__sv': SV_INFO_FIELDS,
+    f'{Dataset.DATASET_TYPE_SV_CALLS}__sv': {
+        'BND_DEPTH': 'Integer',
+        'EVENT': 'String',
+        'JUNCTION_QUAL': 'Integer',
+        'MATEID': 'String',
+        **SV_INFO_FIELDS,
+    },
     f'{Dataset.DATASET_TYPE_SV_CALLS}__cnv': SV_INFO_FIELDS,
 }
 

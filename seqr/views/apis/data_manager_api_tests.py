@@ -1810,17 +1810,27 @@ Loading pipeline should be triggered with:
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], [
-            'Missing required INFO field(s) SVLEN, SVTYPE',
+            'Missing required INFO field(s) BND_DEPTH, EVENT, JUNCTION_QUAL, MATEID, CIEND, CIPOS, SVLEN, SVTYPE',
             'Incorrect meta Type for INFO.END - expected "Integer", got "String"',
-            'Missing required FORMAT field(s) GQ, GT',
+            'Missing required FORMAT field(s) GQ, VF, PR, SR, GT',
         ])
 
         vcf_file_rows = vcf_file_rows[:1] + vcf_file_rows[1:5] + [
             '##INFO=<ID=END,Number=1,Type=Integer,Description="End">\n',
             '##INFO=<ID=SVLEN,Number=1,Type=Integer,Description="SV Length">\n',
             '##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV Type">\n',
+            '##INFO=<ID=BND_DEPTH,Number=1,Type=Integer,Description="Breakend Depth">\n',
+            '##INFO=<ID=EVENT,Number=1,Type=String,Description="Event ID">\n',
+            '##INFO=<ID=JUNCTION_QUAL,Number=1,Type=Integer,Description="Junction Quality">\n',
+            '##INFO=<ID=MATEID,Number=.,Type=String,Description="Mate ID">\n',
+            '##INFO=<ID=CIEND,Number=2,Type=Integer,Description="CI End">\n',
+            '##INFO=<ID=CIPOS,Number=2,Type=Integer,Description="CI Pos">\n',
             '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">\n',
             '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n',
+            '##FORMAT=<ID=VF,Number=R,Type=Integer,Description="Variant Fraction">\n',
+            '##FORMAT=<ID=PR,Number=R,Type=Integer,Description="Paired Read">\n',
+            '##FORMAT=<ID=SR,Number=R,Type=Integer,Description="Split Reads">\n',
+            '##FORMAT=<ID=CN,Number=1,Type=Integer,Description="Copy Number">\n',
         ]
         self._add_file_list_iter(sv_vcfs, vcf_file_rows + [vcf_header_row_1])
         mock_file_iter_2 = mock.MagicMock()
