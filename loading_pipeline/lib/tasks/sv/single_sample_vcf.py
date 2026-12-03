@@ -24,7 +24,7 @@ class SingleSampleVCFTask(BaseVCFTask):
     is_male = luigi.BoolParameter()
     vcf_sample_id = luigi.OptionalParameter(default=None)
 
-    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['concat']
+    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['concat', '-a']
 
     def requires(self) -> list[luigi.Task]:
         sample_id = self.vcf_sample_id or self.sample_id
@@ -61,7 +61,7 @@ class SingleSampleVCFTask(BaseVCFTask):
         return f'{output_filename}.norm.vcf.gz'
 
     def prepare_vcf_inputs(self) -> list[luigi.LocalTarget]:
-        return self.input()
+        return [targets[0] for targets in self.input()]
 
 
 class BaseSingleSampleVCFTask(BaseVCFTask):
@@ -129,7 +129,8 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
 
     @classmethod
     def process_vcf_df(cls, df: pd.DataFrame) -> pd.DataFrame:
-        df['SVLEN'] = pd.to_numeric(df['SVLEN']).abs()
+        if 'SVLEN' in df:
+            df['SVLEN'] = pd.to_numeric(df['SVLEN']).abs()
         return df
 
     @staticmethod
@@ -180,14 +181,15 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
             suffix = f'male.{suffix}'
         return suffix
 
-    def preprocess_vcf(self, input_target: luigi.LocalTarget) -> luigi.LocalTarget:
+    def preprocess_vcf(self, target: luigi.LocalTarget) -> luigi.LocalTarget:
+        target = super().preprocess_vcf(target)
         if self.is_male:
             haploid_target = luigi.LocalTarget(is_tmp=True)
             self.run_bcftools(
                 ['+setGT'],
                 haploid_target,
-                [input_target],
-                output_type='u',
+                [target],
+                output_type='v',
                 plugin_options=[
                     '--',
                     '--target-gt',
@@ -198,9 +200,9 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
                     f'CHROM="chrY" || (CHROM="chrX" && ((POS>{PAR1_END} && POS<{PAR2_START}) || (POS<={PAR1_END} && INFO/END>{PAR1_END})))',
                 ],
             )
-            input_target = haploid_target
+            target = haploid_target
 
-        return super().preprocess_vcf(input_target)
+        return target
 
     @classmethod
     def process_vcf_df(cls, df: pd.DataFrame) -> pd.DataFrame:
