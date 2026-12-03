@@ -2,7 +2,7 @@
 
 import clickhouse_backend.models
 import clickhouse_search.backend.fields
-from django.db import migrations
+from django.db import migrations, models
 import django.db.models.manager
 
 
@@ -16,35 +16,35 @@ class Migration(migrations.Migration):
         migrations.DeleteModel(
             name='EntriesToProjectGtStatsSv',
         ),
-        migrations.RemoveField(
-            model_name='entriessv',
-            name='calls',
+        migrations.DeleteModel(
+            name='EntriesSv',
         ),
-        migrations.RunSQL(
-            """ALTER TABLE `GRCh38/SV/entries` ADD COLUMN `calls` Array(Tuple(
-            sampleId String,
-            gt Nullable(Enum8('REF' = 0, 'HET' = 1, 'HOM' = 2)),
-            cn Nullable(UInt8),
-            gq Nullable(UInt16),
-            qs Nullable(UInt16),
-            vf Array(UInt16),
-            pr Nullable(UInt16),
-            sr Nullable(UInt16),
-            jq Nullable(UInt16),
-            bd Nullable(UInt16),
-            cipos Array(Int16),
-            ciend Array(Int16),
-            pos Nullable(UInt32),
-            end Nullable(UInt32)
-            )) AFTER `sample_type`;""",
-            hints={'clickhouse': True},
-            state_operations=[
-                migrations.AddField(
-                    model_name='entriessv',
-                    name='calls',
-                    field=clickhouse_backend.models.ArrayField(base_field=clickhouse_search.backend.fields.NamedTupleField(base_fields=[('sampleId', clickhouse_backend.models.StringField()), ('gt', clickhouse_backend.models.Enum8Field(blank=True, choices=[(0, 'REF'), (1, 'HET'), (2, 'HOM')], null=True)), ('cn', clickhouse_backend.models.UInt8Field(blank=True, null=True)), ('gq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('qs', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('vf', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.UInt16Field())), ('pr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('sr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('jq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('bd', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('cipos', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('ciend', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('pos', clickhouse_backend.models.UInt32Field(blank=True, null=True)), ('end', clickhouse_backend.models.UInt32Field(blank=True, null=True))]), default=[]),
-                    preserve_default=False,
-                ),
+        migrations.CreateModel(
+            name='EntriesSv',
+            fields=[
+                ('key', models.ForeignKey(db_column='key', on_delete=django.db.models.deletion.CASCADE, primary_key=True, serialize=False, to='clickhouse_search.variantssv')),
+                ('project_guid', clickhouse_backend.models.StringField(low_cardinality=True)),
+                ('family_guid', clickhouse_backend.models.StringField()),
+                ('sample_type', clickhouse_backend.models.Enum8Field(choices=[(1, 'WES'), (2, 'WGS')])),
+                ('xpos', clickhouse_search.backend.fields.UInt64FieldDeltaCodecField()),
+                ('geneId_ids', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.UInt32Field())),
+                ('filters', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.StringField(low_cardinality=True))),
+                ('calls', clickhouse_backend.models.ArrayField(base_field=clickhouse_search.backend.fields.NamedTupleField(base_fields=[('sampleId', clickhouse_backend.models.StringField()), ('gt', clickhouse_backend.models.Enum8Field(blank=True, choices=[(0, 'REF'), (1, 'HET'), (2, 'HOM')], null=True)), ('cn', clickhouse_backend.models.UInt8Field(blank=True, null=True)), ('gq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('qs', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('vf', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.UInt16Field())), ('pr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('sr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('jq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('bd', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('cipos', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('ciend', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('pos', clickhouse_backend.models.UInt32Field(blank=True, null=True)), ('end', clickhouse_backend.models.UInt32Field(blank=True, null=True))]))),
+                ('xpos_end', clickhouse_backend.models.UInt64Field(db_column='xposEnd')),
+                ('lifted_over_chrom', clickhouse_search.backend.fields.Enum8Field(blank=True, choices=[(1, '1'), (2, '2'), (3, '3'), (4, '4'), (5, '5'), (6, '6'), (7, '7'), (8, '8'), (9, '9'), (10, '10'), (11, '11'), (12, '12'), (13, '13'), (14, '14'), (15, '15'), (16, '16'), (17, '17'), (18, '18'), (19, '19'), (20, '20'), (21, '21'), (22, '22'), (23, 'X'), (24, 'Y'), (25, 'M')], db_column='liftedOverChrom', null=True)),
+                ('lifted_over_pos', clickhouse_backend.models.UInt32Field(blank=True, db_column='liftedOverPos', null=True)),
+                ('lifted_over_end', clickhouse_backend.models.UInt32Field(blank=True, db_column='liftedOverEnd', null=True)),
+                ('sign', clickhouse_backend.models.Int8Field()),
+            ],
+            options={
+                'db_table': 'GRCh38/SV/entries',
+                'abstract': False,
+                'engine': clickhouse_search.backend.engines.CollapsingMergeTree('sign', deduplicate_merge_projection_mode='rebuild', index_granularity=8192, order_by=('project_guid', 'family_guid', 'sample_type', 'key'), partition_by='project_guid'),
+                'projection': clickhouse_search.backend.table_models.Projection('xpos_projection', order_by='xpos'),
+            },
+            managers=[
+                ('objects', django.db.models.manager.Manager()),
+                ('_overwrite_base_manager', django.db.models.manager.Manager()),
             ],
         ),
         migrations.CreateModel(
