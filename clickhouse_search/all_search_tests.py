@@ -218,17 +218,21 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
             })
             if not is_37:
                 expected_response['omimIntervals'] = mock.ANY
-            variant_transcripts = [
-                variant.get('transcripts', {}) for variant in expected_response['variantsById'].values()
-            ]
-            gene_ids = {gene_id for transcripts in variant_transcripts for gene_id in transcripts}
+            variants = expected_response['variantsById'].values()
             transcript_ids = {
-                transcript.get('transcriptId') for transcripts in variant_transcripts
-                for gene_transcripts in transcripts.values() for transcript in gene_transcripts
+                transcript.get('transcriptId') for variant in variants
+                for gene_transcripts in variant.get('transcripts', {}).values() for transcript in gene_transcripts
             }
+            gene_ids = {gene_id for variant in variants for gene_id in variant.get('transcripts', {})}
             transcripts_by_id = {
-                transcript_id: transcript for transcript_id, transcript in CONSTRAINT_TRANSCRIPTS.items()
-                if transcript_id in transcript_ids or transcript['geneId'] in gene_ids
+                **{
+                    transcript_id: transcript for transcript_id, transcript in CONSTRAINT_TRANSCRIPTS.items()
+                    if transcript_id in transcript_ids
+                },
+                **{
+                    transcript_id: transcript for transcript_id, transcript in CONSTRAINT_TRANSCRIPTS.items()
+                    if transcript['geneId'] in gene_ids and (transcript['isManeSelect'] or transcript['canonical'])
+                },
             }
             if transcripts_by_id:
                 expected_response['transcriptsById'] = transcripts_by_id
