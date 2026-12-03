@@ -79,7 +79,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             msg = f'Unexpected enum value: {invalid_sv_types.iloc[0]}'
             raise ValueError(msg)
 
-        df['svDetail'] = {}
+        df['svDetail'] = None
         if 'CPX_TYPE' in df:
             is_cpx = df['CPX_TYPE'].notna()
             df.loc[is_cpx, 'svDetail'] = df[is_cpx].apply(
@@ -92,7 +92,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
         if 'POS2' in df:
             is_translocaton = df['SVTYPE'] == 'CTX'
             df.loc[is_translocaton, 'svDetail'] = df[is_translocaton].apply(
-                lambda row: row['svDetail'] | {'additionalBreakpoints': [
+                lambda row: (row['svDetail'] or {}) | {'additionalBreakpoints': [
                     {'chrom': row['#CHROM'], 'pos': int(row['POS2'])},
                     {'chrom': row['CHR2'], 'pos': int(row['END'])},
                 ]},
@@ -101,7 +101,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
 
             is_inversion = df['SVTYPE'] == 'INV'
             df.loc[is_inversion, 'svDetail'] = df[is_inversion].apply(
-                lambda row: row['svDetail'] | {'flank': {
+                lambda row: (row['svDetail'] or {}) | {'flank': {
                     'left': int(row['POS2']),
                     'right': int(row['END2']),
                 }},
@@ -131,7 +131,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
         curr_max_key = int(max_key_line.removeprefix('##maxKey=').strip())
         df['key'] = range(curr_max_key + 1, curr_max_key + 1 + len(df))
 
-        df['svDetail'] = df['svDetail'].map(json.dumps)
+        df['svDetail'] = df['svDetail'].map(lambda detail: json.dumps(detail or {}))
         added_columns = df.columns.difference(original_columns)
         id_cols = ['key', 'ID']
         rename_cols = {'ID': 'variantId', 'SVTYPE': 'svType'}
