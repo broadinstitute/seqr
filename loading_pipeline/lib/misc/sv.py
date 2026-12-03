@@ -3,7 +3,6 @@ import subprocess  # nosec B404
 import numpy as np
 import pandas as pd
 
-
 LOF = 'LOF'
 INT_EXON_DUP = 'INTRAGENIC_EXON_DUP'
 COPY_GAIN = 'COPY_GAIN'
@@ -61,10 +60,7 @@ def annotate_gene_consequences(
     transcript_consequences = _transcript_consequences(segments, transcripts, features)
 
     regulatory_segments = segments[
-        ~(
-            (segments['segment_type'] == 'DUP')
-            & segments['complex_type'].notna()
-        )
+        ~((segments['segment_type'] == 'DUP') & segments['complex_type'].notna())
     ]
     promoter_genes = _promoter_overlaps(regulatory_segments, transcripts).set_index(
         ['variant', 'geneId', 'transcriptId'],
@@ -124,7 +120,8 @@ def _load_annotations(gencode_df):
 
 def _complex_segments(df):
     segments = (
-        df['svDetail'].str['cpxIntervals']
+        df['svDetail']
+        .str['cpxIntervals']
         .explode()
         .rename_axis('variant')
         .reset_index(name='interval')
@@ -205,7 +202,7 @@ def _segments(df):
                     translocations['svDetail'].str['additionalBreakpoints'].tolist(),
                     index=translocations.index,
                 ).items()
-            ]
+            ],
         ]
     ]
 

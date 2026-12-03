@@ -33,8 +33,13 @@ INFO_ENTRY_FIELDS = {
     'jq': 'JUNCTION_QUAL',
 }
 OMIT_FILTERS = {
-    'PASS', 'cnvLength', 'cnvQual', 'MinQUAL', 'SampleFT',
+    'PASS',
+    'cnvLength',
+    'cnvQual',
+    'MinQUAL',
+    'SampleFT',
 }
+
 
 @luigi.util.inherits(BaseLoadingRunParams)
 class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
@@ -115,7 +120,9 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         df = df.groupby(['variantId', 'family_guid'], as_index=False).agg(
             filters=(
                 'FILTER',
-                lambda values: sorted(set().union(*values.str.split(';')) - OMIT_FILTERS),
+                lambda values: sorted(
+                    set().union(*values.str.split(';')) - OMIT_FILTERS,
+                ),
             ),
             calls=('sample', list),
             chrom=('#CHROM', 'first'),

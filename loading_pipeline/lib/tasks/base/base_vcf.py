@@ -130,11 +130,18 @@ class BaseVCFTask(luigi.Task):
         )
         return df.join(info)
 
-    def export_vcf(self, df: pd.DataFrame, sample_ids: list[str], header_rows: list[str]) -> luigi.Target:
+    def export_vcf(
+        self,
+        df: pd.DataFrame,
+        sample_ids: list[str],
+        header_rows: list[str],
+    ) -> luigi.Target:
         header = self.format_vcf_header(sample_ids, header_rows)
 
         df['INFO'] = df[[field for field in self.INFO_FIELDS if field in df]].apply(
-            lambda row: ';'.join(f'{col}={val}' for col, val in row.items() if pd.notna(val)),
+            lambda row: ';'.join(
+                f'{col}={val}' for col, val in row.items() if pd.notna(val)
+            ),
             axis=1,
         )
         df = df[[*VCF_HEADER_COLS, *sample_ids]]

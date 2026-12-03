@@ -36,7 +36,7 @@ class SingleSampleVCFTask(BaseVCFTask):
                 output_filename=output_filename,
                 sample_id=self.sample_id,
                 rand_id=rand_id,
-                is_male=self.is_male
+                is_male=self.is_male,
             ),
             SingleSampleCnvVCFTask(
                 pathname=self.path_template.replace('*', f'{sample_id}.cnv'),
@@ -334,7 +334,7 @@ class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
     def normalize_gt_params(self) -> tuple[str, str] | None:
         return '0/1', 'GT="./1"'
 
-    def process_vcf_df(self,  df: pd.DataFrame) -> pd.DataFrame:
+    def process_vcf_df(self, df: pd.DataFrame) -> pd.DataFrame:
         df['SVTYPE'] = df['ALT'].str.strip('<>')
         df['QUAL'] = (df['QUAL'].astype(int) * 1000 / 150).round().astype(int)
         return super().process_vcf_df(df)

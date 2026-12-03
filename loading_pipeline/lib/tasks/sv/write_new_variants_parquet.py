@@ -92,19 +92,25 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
         if 'POS2' in df:
             is_translocaton = df['SVTYPE'] == 'CTX'
             df.loc[is_translocaton, 'svDetail'] = df[is_translocaton].apply(
-                lambda row: (row['svDetail'] or {}) | {'additionalBreakpoints': [
-                    {'chrom': row['#CHROM'], 'pos': int(row['POS2'])},
-                    {'chrom': row['CHR2'], 'pos': int(row['END'])},
-                ]},
+                lambda row: (row['svDetail'] or {})
+                | {
+                    'additionalBreakpoints': [
+                        {'chrom': row['#CHROM'], 'pos': int(row['POS2'])},
+                        {'chrom': row['CHR2'], 'pos': int(row['END'])},
+                    ],
+                },
                 axis=1,
             )
 
             is_inversion = df['SVTYPE'] == 'INV'
             df.loc[is_inversion, 'svDetail'] = df[is_inversion].apply(
-                lambda row: (row['svDetail'] or {}) | {'flank': {
-                    'left': int(row['POS2']),
-                    'right': int(row['END2']),
-                }},
+                lambda row: (row['svDetail'] or {})
+                | {
+                    'flank': {
+                        'left': int(row['POS2']),
+                        'right': int(row['END2']),
+                    },
+                },
                 axis=1,
             )
 
