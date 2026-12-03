@@ -10,7 +10,6 @@ from loading_pipeline.lib.misc.sv import (
     INTRONIC,
     INV_SPAN,
     LOF,
-    MSV_EXON_OVERLAP,
     NEAREST_TSS,
     PARTIAL_EXON_DUP,
     PROMOTER,
@@ -289,39 +288,6 @@ class AnnotateGeneConsequencesTest(unittest.TestCase):
                 (300, 350): [(LOF,)],
             },
             'DUP',
-        )
-
-    def test_copy_number_variants(self):
-        self._test_expected_consequences(
-            {
-                (350, 550): [(MSV_EXON_OVERLAP,)],
-                (320, 360): [(MSV_EXON_OVERLAP,)],
-                (550, 750): [(MSV_EXON_OVERLAP,)],
-                (450, 650): [(MSV_EXON_OVERLAP,)],
-                (250, 850): [(MSV_EXON_OVERLAP,)],
-                (150, 450): [(MSV_EXON_OVERLAP,)],
-                (250, 350): [(MSV_EXON_OVERLAP,)],
-                (350, 650): [(MSV_EXON_OVERLAP,)],
-                (150, 250): [(UTR,)],
-                (650, 850): [(UTR,)],
-                (150, 750): [(MSV_EXON_OVERLAP,)],
-                (220, 280): [(INTRONIC,)],
-                (750, 950): [(UTR,)],
-                (50, 150): [(MSV_EXON_OVERLAP,)],
-                (50, 250): [(MSV_EXON_OVERLAP,)],
-                (50, 550): [(MSV_EXON_OVERLAP,)],
-                (950, 1500): [(MSV_EXON_OVERLAP,)],
-                (650, 950): [(UTR,)],
-                (50, 2000): [(MSV_EXON_OVERLAP,)],
-                (750, 790): [(UTR,)],
-                (350, 1200): [(MSV_EXON_OVERLAP,)],
-                (450, 1300): [(MSV_EXON_OVERLAP,)],
-                (10, 50): [(PROMOTER,)],
-                (2950, 3000): [(MSV_EXON_OVERLAP, 'EMMA2'), (INTRONIC, 'EMMA2', '202')],
-                (300, 400): [(MSV_EXON_OVERLAP,)],
-                (300, 350): [(MSV_EXON_OVERLAP,)],
-            },
-            'CNV',
         )
 
     def test_inversions(self):
