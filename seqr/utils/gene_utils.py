@@ -4,7 +4,7 @@ from django.db.models import F, Q, prefetch_related_objects, Prefetch
 from django.db.models.functions import Length
 
 from reference_data.models import GeneInfo, GeneConstraint, dbNSFPGene, Omim, MGI, PrimateAI, GeneCopyNumberSensitivity, \
-    GenCC, ClinGen, GeneShet, PREFERRED_TRANSCRIPT_Q
+    GenCC, ClinGen, GeneShet
 from seqr.utils.xpos_utils import get_xpos
 from seqr.views.utils.orm_to_json_utils import _get_json_for_model, _get_json_for_models, _get_empty_json_for_model, \
     get_json_for_gene_notes_by_gene_id, get_json_for_queryset
@@ -154,10 +154,7 @@ CONSTRAINT_TRANSCRIPT_FIELDS = {
 }
 
 
-def get_transcripts_with_constraints(genes, transcript_ids=None):
-    transcript_filter = PREFERRED_TRANSCRIPT_Q & Q(transcript__gene__in=genes)
-    if transcript_ids:
-        transcript_filter |= Q(transcript__transcript_id__in=transcript_ids)
+def get_transcripts_with_constraints(transcript_filter):
     total_genes = GeneConstraint.objects.values('transcript__gene_id').distinct().count()
 
     transcripts = {}

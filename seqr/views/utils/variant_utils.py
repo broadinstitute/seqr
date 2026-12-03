@@ -10,7 +10,7 @@ import redis
 from clickhouse_search.backend.functions import ArrayDistinct, ArrayMap
 from clickhouse_search.search import get_variants_queryset, get_clickhouse_variant_annotations
 from matchmaker.models import MatchmakerSubmissionGenes, MatchmakerSubmission
-from reference_data.models import GeneInfo, TranscriptInfo, Omim, GENOME_VERSION_GRCh38
+from reference_data.models import TranscriptInfo, Omim, GENOME_VERSION_GRCh38
 from seqr.models import SavedVariant, VariantSearchResults, Family, LocusList, LocusListInterval, LocusListGene, \
     RnaSeqTpm, PhenotypePrioritization, Project, Dataset, RnaSample, VariantTag, VariantTagType
 from seqr.utils.gene_utils import get_genes_for_variants, get_transcripts_with_constraints
@@ -245,12 +245,15 @@ def _get_variants_reference_data_response(variants, genome_versions, get_family_
     gene_ids = set()
     transcript_ids = set()
     constraint_transcript_ids = set()
+    sv_gene_ids = set()
     for variant in variants:
         if not isinstance(variant, list):
             variant = [variant]
         for var in variant:
             for gene_id, transcripts in var.get('transcripts', {}).items():
                 gene_ids.add(gene_id)
+                if var.get('svType'):
+                    sv_gene_ids.add(gene_id)
                 variant_transcript_ids = [t['transcriptId'] for t in transcripts if t.get('transcriptId')]
                 constraint_transcript_ids.update(variant_transcript_ids)
                 if _requires_transcript_metadata(variant):
@@ -273,8 +276,8 @@ def _get_variants_reference_data_response(variants, genome_versions, get_family_
         )
     } if transcript_ids else {}
     constraint_transcripts = get_transcripts_with_constraints(
-        GeneInfo.objects.filter(gene_id__in=gene_ids), constraint_transcript_ids,
-    ) if gene_ids else {}
+        Q(transcript__transcript_id__in=constraint_transcript_ids) | Q(transcript__gene__gene_id__in=sv_gene_ids),
+    ) if constraint_transcript_ids or sv_gene_ids else {}
     for transcript_id, transcript in constraint_transcripts.items():
         transcripts.setdefault(transcript_id, {}).update(transcript)
     if transcripts:

@@ -223,7 +223,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
                 transcript.get('transcriptId') for variant in variants
                 for gene_transcripts in variant.get('transcripts', {}).values() for transcript in gene_transcripts
             }
-            gene_ids = {gene_id for variant in variants for gene_id in variant.get('transcripts', {})}
+            sv_gene_ids = {gene_id for variant in variants if variant.get('svType') for gene_id in variant['transcripts']}
             transcripts_by_id = {
                 **{
                     transcript_id: transcript for transcript_id, transcript in CONSTRAINT_TRANSCRIPTS.items()
@@ -231,7 +231,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
                 },
                 **{
                     transcript_id: transcript for transcript_id, transcript in CONSTRAINT_TRANSCRIPTS.items()
-                    if transcript['geneId'] in gene_ids and (transcript['isManeSelect'] or transcript['canonical'])
+                    if transcript['geneId'] in sv_gene_ids
                 },
             }
             if transcripts_by_id:

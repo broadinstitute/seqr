@@ -1,4 +1,6 @@
-from reference_data.models import GeneInfo
+from django.db.models import Q
+
+from reference_data.models import PREFERRED_TRANSCRIPT_Q
 from seqr.models import GeneNote
 from seqr.utils.gene_utils import get_gene, get_genes_with_detail, get_transcripts_with_constraints
 from seqr.views.utils.json_utils import create_json_response
@@ -12,7 +14,9 @@ def genes_info(request):
     gene_ids = request.GET.get('geneIds', '').split(',')
     return create_json_response({
         'genesById': get_genes_with_detail(gene_ids, request.user),
-        'transcriptsById': get_transcripts_with_constraints(GeneInfo.objects.filter(gene_id__in=gene_ids)),
+        'transcriptsById': get_transcripts_with_constraints(
+            PREFERRED_TRANSCRIPT_Q & Q(transcript__gene__gene_id__in=gene_ids),
+        ),
     })
 
 
@@ -22,7 +26,9 @@ def gene_info(request, gene_id):
 
     return create_json_response({
         'genesById': {gene_id: gene},
-        'transcriptsById': get_transcripts_with_constraints(GeneInfo.objects.filter(gene_id=gene_id)),
+        'transcriptsById': get_transcripts_with_constraints(
+            PREFERRED_TRANSCRIPT_Q & Q(transcript__gene__gene_id=gene_id),
+        ),
     })
 
 
