@@ -3,6 +3,7 @@
 import clickhouse_backend.models
 import clickhouse_search.backend.fields
 from django.db import migrations
+import django.db.models.manager
 
 
 class Migration(migrations.Migration):
@@ -12,6 +13,9 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.DeleteModel(
+            name='EntriesToProjectGtStatsSv',
+        ),
         migrations.RemoveField(
             model_name='entriessv',
             name='calls',
@@ -21,5 +25,28 @@ class Migration(migrations.Migration):
             name='calls',
             field=clickhouse_backend.models.ArrayField(base_field=clickhouse_search.backend.fields.NamedTupleField(base_fields=[('sampleId', clickhouse_backend.models.StringField()), ('gt', clickhouse_backend.models.Enum8Field(blank=True, choices=[(0, 'REF'), (1, 'HET'), (2, 'HOM')], null=True)), ('cn', clickhouse_backend.models.UInt8Field(blank=True, null=True)), ('gq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('qs', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('vf', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.UInt16Field())), ('pr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('sr', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('jq', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('bd', clickhouse_backend.models.UInt16Field(blank=True, null=True)), ('cipos', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('ciend', clickhouse_backend.models.ArrayField(base_field=clickhouse_backend.models.Int16Field())), ('pos', clickhouse_backend.models.UInt32Field(blank=True, null=True)), ('end', clickhouse_backend.models.UInt32Field(blank=True, null=True))]), default=[]),
             preserve_default=False,
+        ),
+        migrations.CreateModel(
+            name='EntriesToProjectGtStatsSv',
+            fields=[
+                ('project_guid', clickhouse_backend.models.StringField(low_cardinality=True)),
+                ('key', clickhouse_search.backend.fields.UInt32FieldDeltaCodecField(primary_key=True, serialize=False)),
+                ('sample_type', clickhouse_backend.models.Enum8Field(choices=[(1, 'WES'), (2, 'WGS')])),
+                ('affected', clickhouse_backend.models.Enum8Field(choices=[(1, 'A'), (2, 'N'), (3, 'U')])),
+                ('ref_samples', clickhouse_backend.models.Int64Field()),
+                ('het_samples', clickhouse_backend.models.Int64Field()),
+                ('hom_samples', clickhouse_backend.models.Int64Field()),
+            ],
+            options={
+                'db_table': 'GRCh38/SV/entries_to_project_gt_stats_mv',
+                'to_table': 'ProjectGtStatsSv',
+                'source_table': 'EntriesSv',
+                'source_sql': 'ARRAY JOIN calls GROUP BY project_guid, key, sample_type, affected',
+                'column_selects': {'affected': "dictGetOrDefault('seqrdb_affected_status_dict', 'affected', (family_guid, calls.sampleId), 'U')", 'het_samples': "sumIf(sign, calls.gt = 'HET')", 'hom_samples': "sumIf(sign, calls.gt = 'HOM')", 'ref_samples': "sumIf(sign, calls.gt = 'REF')"},
+            },
+            managers=[
+                ('objects', django.db.models.manager.Manager()),
+                ('_overwrite_base_manager', django.db.models.manager.Manager()),
+            ],
         ),
     ]
