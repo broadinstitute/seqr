@@ -35,12 +35,10 @@ EXISTING_SV_VARIANT_IDS = [
     'BND_chr1_6',
     'DUP_chr1_5',
     'BND_chr1_9',
-    'CPX_chr1_41',
     'INS_chr1_268',
     'CPX_chr1_54',
     'INS_chr1_688',
     'CPX_chr1_251',
-    'CPX_chrX_251',
     'CPX_chrX_252',
     'DEL_chr2_17',
     'DEL_chr2_31',
@@ -71,12 +69,10 @@ def _write_existing_variants_parquet_fixture() -> None:
                 5000020404,
                 1000263666,
                 1000789481,
-                9081330412,
                 1017465723,
                 10060218330,
                 1048963135,
                 1181074952,
-                23002781000,
                 23002781780,
                 2030118625,
                 2061463950,
@@ -93,12 +89,10 @@ def _write_existing_variants_parquet_fixture() -> None:
                 1000180928,
                 1000257666,
                 1000789481,
-                1016088760,
                 1017465707,
                 1021427498,
                 1048963084,
                 1180540234,
-                23002712428,
                 23002781715,
                 2030118442,
                 2061404226,
@@ -115,12 +109,10 @@ def _write_existing_variants_parquet_fixture() -> None:
                 b'BND',
                 b'DUP',
                 b'BND',
-                b'CTX',
                 b'INS',
                 b'CPX',
                 b'INS',
                 b'CPX',
-                b'INV',
                 b'CPX',
                 b'DEL',
                 b'DEL',
@@ -191,7 +183,8 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
                 'svDetail',
             ],
         )
-        export_json = convert_ndarray_to_list(df.head(3).to_dict('records'))
+        export_json = convert_ndarray_to_list(df.to_dict('records'))
+        self.assertEqual(len(export_json), 5)
         self.assertEqual(
             export_json,
             [
@@ -236,6 +229,21 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
                 },
                 {
                     'key': 729,
+                    'variantId': 'DRAGEN:BND:413:0:1:1:1:0:1-2',
+                    'svType': 'INV',
+                    'svDetail': '{"flank": {"left": 6553995, "right": 6571024}}',
+                    'predictions': {'strvctvre': None},
+                    'populations': {'gnomad_svs': None},
+                    'sortedGeneConsequences': [
+                        {
+                            'geneId': 'ENSG00000173662',
+                            'majorConsequence': 'INV_SPAN',
+                            'transcriptId': 'ENST00000331433',
+                        },
+                    ],
+                },
+                {
+                    'key': 730,
                     'variantId': 'DRAGEN:BND:411:0:1:1:1:0:0-2',
                     'svType': 'CPX',
                     'svDetail': '{"cpxIntervals": [{"chrom": "1", "start": 6558897, "end": 6559316, "type": "DUP"}], "typeDetail": "dDUP"}',
@@ -245,6 +253,21 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
                         {
                             'geneId': 'ENSG00000173662',
                             'majorConsequence': 'INTRONIC',
+                            'transcriptId': 'ENST00000331433',
+                        },
+                    ],
+                },
+                {
+                    'key': 731,
+                    'variantId': 'DRAGEN:BND:433:0:1:0:0:0:1-4',
+                    'svType': 'CTX',
+                    'svDetail': '{"additionalBreakpoints": [{"chrom": "chr1", "pos": 6565013}, {"chrom": "chr9", "pos": 81330405}]}',
+                    'predictions': {'strvctvre': None},
+                    'populations': {'gnomad_svs': None},
+                    'sortedGeneConsequences': [
+                        {
+                            'geneId': 'ENSG00000173662',
+                            'majorConsequence': 'LOF',
                             'transcriptId': 'ENST00000331433',
                         },
                     ],
