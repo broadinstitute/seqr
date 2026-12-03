@@ -97,33 +97,54 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         for target in self.input():
             target.localize()
 
-        vcf_target = self.preprocess_vcf(self.input()[0])
-        df = self.import_vcf(vcf_target)
-        df = self.process_vcf_df(df)
-
-        header_rows = self._get_header_rows(self.input()[0])
-        return [self.export_vcf(df, [self.sample_id], header_rows)]
-
-    def preprocess_vcf(self, input_target: luigi.LocalTarget) -> luigi.LocalTarget:
         filtered_target = luigi.LocalTarget(is_tmp=True)
         self.run_bcftools(
             ['view', '--regions', ','.join(CONTIGS), '-e', 'GT="ref"'],
             filtered_target,
-            [input_target],
+            [self.input()[0]],
             output_type='u',
         )
-        annotated_target = luigi.LocalTarget(is_tmp=True)
+
+        normalize_gt_params = self.normalize_gt_params()
+        if normalize_gt_params:
+            normalized_target = luigi.LocalTarget(is_tmp=True)
+            self.run_bcftools(
+                ['+setGT'],
+                normalized_target,
+                [filtered_target],
+                output_type='u',
+                plugin_options=[
+                    '--',
+                    '--target-gt',
+                    'q',
+                    '--new-gt',
+                    f'c:{normalize_gt_params[0]}',
+                    '--include',
+                    normalize_gt_params[1],
+                ],
+            )
+            filtered_target = normalized_target
+
+        vcf_target = luigi.LocalTarget(is_tmp=True)
         self.run_bcftools(
             [
                 'annotate',
                 '-x',
                 ','.join([f'^FORMAT/{field}' for field in self.FORMAT_FIELDS]),
             ],
-            annotated_target,
+            vcf_target,
             [filtered_target],
             output_type='v',
         )
-        return annotated_target
+
+        df = self.import_vcf(vcf_target)
+        df = self.process_vcf_df(df)
+
+        header_rows = self._get_header_rows(self.input()[0])
+        return [self.export_vcf(df, [self.sample_id], header_rows)]
+
+    def normalize_gt_params(self) -> tuple[str, str] | None:
+        return None
 
     def process_vcf_df(self, df: pd.DataFrame) -> pd.DataFrame:
         if 'SVLEN' in df:
@@ -179,28 +200,12 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
             suffix = f'male.{suffix}'
         return suffix
 
-    def preprocess_vcf(self, target: luigi.LocalTarget) -> luigi.LocalTarget:
-        target = super().preprocess_vcf(target)
-        if self.is_male:
-            haploid_target = luigi.LocalTarget(is_tmp=True)
-            self.run_bcftools(
-                ['+setGT'],
-                haploid_target,
-                [target],
-                output_type='v',
-                plugin_options=[
-                    '--',
-                    '--target-gt',
-                    'q',
-                    '--new-gt',
-                    'c:1',
-                    '--include',
-                    f'CHROM="chrY" || (CHROM="chrX" && ((POS>{PAR1_END} && POS<{PAR2_START}) || (POS<={PAR1_END} && INFO/END>{PAR1_END})))',
-                ],
-            )
-            target = haploid_target
+    def normalize_gt_params(self) -> tuple[str, str] | None:
+        if not self.is_male:
+            return None
 
-        return target
+        include_expr = f'CHROM="chrY" || (CHROM="chrX" && ((POS>{PAR1_END} && POS<{PAR2_START}) || (POS<={PAR1_END} && INFO/END>{PAR1_END})))'
+        return '1', include_expr
 
     def process_vcf_df(self, df: pd.DataFrame) -> pd.DataFrame:
         df.loc[df['SVTYPE'] == 'INS', 'END'] = df['POS']
@@ -321,6 +326,9 @@ class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
 
     def output_suffix(self) -> str:
         return 'cnv_norm'
+
+    def normalize_gt_params(self) -> tuple[str, str] | None:
+        return '0/1', 'GT="./1"'
 
     def process_vcf_df(self,  df: pd.DataFrame) -> pd.DataFrame:
         df['SVTYPE'] = df['ALT'].str.strip('<>')
