@@ -465,10 +465,10 @@ class AnnotateGeneConsequencesTest(unittest.TestCase):
     def test_complex_variants(self):
         self._test_expected_consequences(
             {
-                (1100, 1100): [(NEAREST_TSS,)],
+                (1100, 450): [(NEAREST_TSS,)],
                 (1101, 1102): [(NEAREST_TSS,)],
-                (1200, 1200): [(NEAREST_TSS,)],
-                (10, 11): [
+                (1200, 450): [(NEAREST_TSS,)],
+                (10, 2000): [
                     (COPY_GAIN, 'EMMA2'),
                     (COPY_GAIN, 'EMMA2', '202'),
                     (PROMOTER,),
@@ -476,7 +476,7 @@ class AnnotateGeneConsequencesTest(unittest.TestCase):
             },
             'CPX',
             input_overrides={
-                (1100, 1100): {
+                (1100, 450): {
                     'svDetail': {
                         'typeDetail': 'dDUP',
                         'cpxIntervals': [
@@ -484,6 +484,9 @@ class AnnotateGeneConsequencesTest(unittest.TestCase):
                         ],
                     },
                     'SVLEN': 550,
+                    'CHR2': 'chr1',
+                    'POS2': 1101,
+                    'END2': 1000,
                 },
                 (1101, 1102): {
                     'svDetail': {
@@ -495,7 +498,7 @@ class AnnotateGeneConsequencesTest(unittest.TestCase):
                     },
                     'SVLEN': 700,
                 },
-                (1200, 1200): {
+                (1200, 450): {
                     'svDetail': {
                         'typeDetail': 'dDUP',
                         'cpxIntervals': [
@@ -503,8 +506,11 @@ class AnnotateGeneConsequencesTest(unittest.TestCase):
                         ],
                     },
                     'SVLEN': 550,
+                    'CHR2': 'chr1',
+                    'POS2': 1201,
+                    'END2': 1000,
                 },
-                (10, 11): {
+                (10, 2000): {
                     'svDetail': {
                         'typeDetail': 'dDUP',
                         'cpxIntervals': [
@@ -512,6 +518,9 @@ class AnnotateGeneConsequencesTest(unittest.TestCase):
                         ],
                     },
                     'SVLEN': 1500,
+                    'CHR2': 'chr1',
+                    'POS2': 11,
+                    'END2': 3500,
                 },
             },
         )
