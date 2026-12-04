@@ -5,9 +5,7 @@ import { connect } from 'react-redux'
 import { NavLink } from 'react-router-dom'
 import { Label, Popup, List, Header, Segment, Divider, Table, Button, Loader } from 'semantic-ui-react'
 
-import {
-  getGenesById, getLocusListsByGuid, getFamiliesByGuid, getTranscriptsById, getMainConstraintByGeneId,
-} from 'redux/selectors'
+import { getGenesById, getLocusListsByGuid, getFamiliesByGuid, getTranscriptsById } from 'redux/selectors'
 import DataTable from 'shared/components/table/DataTable'
 import { panelAppUrl, moiToMoiInitials } from '../../../utils/panelAppUtils'
 import {
@@ -17,7 +15,6 @@ import {
   PANEL_APP_CONFIDENCE_LEVEL_COLORS,
   PANEL_APP_CONFIDENCE_DESCRIPTION,
   getDecipherGeneLink,
-  getVariantMainGeneId,
   getVariantMainTranscript,
 } from '../../../utils/constants'
 import { compareObjects } from '../../../utils/sortUtils'
@@ -383,14 +380,14 @@ const ORDINAL_RULES = new Intl.PluralRules('en-US', { type: 'ordinal' })
 const formatRank = rank => `${rank.toLocaleString('en-US')}${ORDINAL_SUFFIXES[ORDINAL_RULES.select(rank)]}`
 
 const hasValue = val => val !== null && val !== undefined
-const isLofConstrained = ({ louef }) => hasValue(louef) && louef < LOF_THRESHHOLD
+const isLofConstrained = constraints => hasValue(constraints?.louef) && constraints.louef < LOF_THRESHHOLD
 
 const CONSTRAINT_DETAIL_SECTIONS = [
   {
     color: 'red',
     description: 'Missense Constraint',
     label: 'MISSENSE CONSTR',
-    showDetails: gene => !gene.hideConstraints && hasValue(gene.constraints.misZ) && (
+    showDetails: gene => hasValue(gene.constraints?.misZ) && (
       gene.constraints.misZ > MISSENSE_THRESHHOLD ||
       (gene.constraints.misZRank && gene.constraints.misZRank < CONSTRAINED_GENE_RANK_THRESHOLD)
     ),
@@ -410,11 +407,9 @@ const CONSTRAINT_DETAIL_SECTIONS = [
     color: 'red',
     description: 'Loss of Function Constraint',
     label: 'LOF CONSTR',
-    showDetails: gene => !gene.hideConstraints && (
-      isLofConstrained(gene.constraints) ||
+    showDetails: gene => isLofConstrained(gene.constraints) ||
       (gene.cnSensitivity?.phi && gene.cnSensitivity.phi > HI_THRESHOLD) ||
-      (gene.sHet?.postMean && gene.sHet.postMean > SHET_THRESHOLD)
-    ),
+      (gene.sHet?.postMean && gene.sHet.postMean > SHET_THRESHOLD),
     detailsDisplay: gene => (
       <List bulleted>
         {isLofConstrained(gene.constraints) && (
@@ -566,9 +561,11 @@ TranscriptConstraintLabels.propTypes = {
 }
 
 export const GeneDetails = React.memo((
-  { gene, compact, showLocusLists, showInlineDetails, individualGeneData, noExpand, ...labelProps },
+  { gene, constraints, compact, showLocusLists, showInlineDetails, individualGeneData, noExpand, ...labelProps },
 ) => {
-  const geneDetails = getDetailSections(GENE_DETAIL_SECTIONS, gene, compact, labelProps, individualGeneData)
+  const geneDetails = getDetailSections(
+    GENE_DETAIL_SECTIONS, { ...gene, constraints }, compact, labelProps, individualGeneData,
+  )
   const geneDiseaseDetails = getDetailSections(GENE_DISEASE_DETAIL_SECTIONS, gene, compact, labelProps, null, noExpand)
   const hasLocusLists = showLocusLists && gene.locusListGuids?.length > 0
   const showDivider = !showInlineDetails && geneDetails.length > 0 && (hasLocusLists || geneDiseaseDetails.length > 0)
@@ -594,6 +591,7 @@ export const GeneDetails = React.memo((
 
 GeneDetails.propTypes = {
   gene: PropTypes.object,
+  constraints: PropTypes.object,
   compact: PropTypes.bool,
   showLocusLists: PropTypes.bool,
   showInlineDetails: PropTypes.bool,
@@ -617,30 +615,20 @@ const getGeneConsequence = (geneId, variant) => {
     (geneTranscripts[0].majorConsequence || '').replace(/_/g, ' ')
 }
 
-const getConstraintGene = (gene, variant, mainTranscriptConstraints, geneConstraintsByGeneId) => {
-  if (!variant) {
-    return { ...gene, constraints: {} }
+const getConstraintTranscriptId = (transcriptsById, variant, geneId) => {
+  const mainTranscript = getVariantMainTranscript(variant)
+  if (mainTranscript.transcriptId && mainTranscript.geneId === geneId) {
+    return mainTranscript.transcriptId
   }
-  const mainGeneId = !variant.svType && getVariantMainGeneId(variant)
-  if (!mainGeneId) {
-    return { ...gene, constraints: geneConstraintsByGeneId[gene.geneId] || {} }
-  }
-  const isMainGene = mainGeneId === gene.geneId
-  return { ...gene, constraints: (isMainGene && mainTranscriptConstraints) || {}, hideConstraints: !isMainGene }
-}
-
-const getMainTranscriptConstraints = (state, { variant }) => {
-  if (!variant) {
-    return null
-  }
-  const { transcriptId } = getVariantMainTranscript(variant)
-  return transcriptId ? getTranscriptsById(state)?.[transcriptId]?.constraints :
-    getMainConstraintByGeneId(state)[getVariantMainGeneId(variant)]
+  const geneTranscripts = Object.values(transcriptsById).filter(
+    transcript => transcript.geneId === geneId && (transcript.isManeSelect || transcript.canonical),
+  )
+  return (geneTranscripts.find(({ isManeSelect }) => isManeSelect) || geneTranscripts[0])?.transcriptId
 }
 
 export const BaseVariantGene = React.memo(({
   geneId, gene, variant, compact, showInlineDetails, compoundHetToggle, tpmGenes, individualGeneData, geneModalId,
-  noExpand, geneSearchFamily, hideLocusLists, mainTranscriptConstraints, geneConstraintsByGeneId,
+  noExpand, geneSearchFamily, hideLocusLists, transcriptsById,
 }) => {
   const geneConsequence = variant && getGeneConsequence(geneId, variant)
 
@@ -649,10 +637,12 @@ export const BaseVariantGene = React.memo(({
   }
 
   const compactDetails = compact && !showInlineDetails
+  const constraintTranscriptId = transcriptsById && getConstraintTranscriptId(transcriptsById, variant, geneId)
 
   const geneDetails = (
     <GeneDetails
-      gene={getConstraintGene(gene, variant, mainTranscriptConstraints, geneConstraintsByGeneId)}
+      gene={gene}
+      constraints={transcriptsById?.[constraintTranscriptId]?.constraints}
       compact={compactDetails}
       showInlineDetails={showInlineDetails}
       noExpand={noExpand}
@@ -748,8 +738,7 @@ BaseVariantGene.propTypes = {
   noExpand: PropTypes.bool,
   geneSearchFamily: PropTypes.string,
   hideLocusLists: PropTypes.bool,
-  mainTranscriptConstraints: PropTypes.object,
-  geneConstraintsByGeneId: PropTypes.object,
+  transcriptsById: PropTypes.object,
   ...RNA_SEQ_PROP_TYPES,
 }
 
@@ -758,14 +747,9 @@ const getRnaSeqProps = (state, ownProps) => ({
   individualGeneData: getIndividualGeneDataByFamilyGene(state)[(ownProps.variant.familyGuids || [])[0]],
 })
 
-const getConstraintProps = (state, ownProps) => ({
-  mainTranscriptConstraints: getMainTranscriptConstraints(state, ownProps),
-  geneConstraintsByGeneId: getMainConstraintByGeneId(state),
-})
-
 const mapStateToProps = (state, ownProps) => ({
   gene: getGenesById(state)[ownProps.geneId],
-  ...getConstraintProps(state, ownProps),
+  transcriptsById: getTranscriptsById(state),
   ...getRnaSeqProps(state, ownProps),
 })
 
@@ -777,8 +761,7 @@ class VariantGenes extends React.PureComponent {
     variant: PropTypes.object.isRequired,
     mainGeneId: PropTypes.string,
     genesById: PropTypes.object.isRequired,
-    mainTranscriptConstraints: PropTypes.object,
-    geneConstraintsByGeneId: PropTypes.object.isRequired,
+    transcriptsById: PropTypes.object,
     showMainGene: PropTypes.bool,
     ...RNA_SEQ_PROP_TYPES,
   }
@@ -794,13 +777,11 @@ class VariantGenes extends React.PureComponent {
   }
 
   render() {
-    const {
-      variant, genesById, mainTranscriptConstraints, geneConstraintsByGeneId, mainGeneId, showMainGene,
-      individualGeneData, tpmGenes,
-    } = this.props
+    const { variant, genesById, transcriptsById, mainGeneId, showMainGene, individualGeneData, tpmGenes } = this.props
     const { showAll } = this.state
     const geneIds = Object.keys(variant.transcripts || {}).filter(geneId => geneId !== 'null')
     const genes = geneIds.map(geneId => genesById[geneId]).filter(gene => gene)
+    const constraintGeneId = mainGeneId || (variant.svType && geneIds.length === 1 ? geneIds[0] : null)
 
     const geneSearchLink = !mainGeneId && geneIds.length > 0 &&
       <GeneSearchLinkWithPopup location={geneIds.join(',')} familyGuids={variant.familyGuids} padding="10px 0" />
@@ -818,8 +799,7 @@ class VariantGenes extends React.PureComponent {
               variant={variant}
               individualGeneData={individualGeneData}
               tpmGenes={tpmGenes}
-              mainTranscriptConstraints={mainTranscriptConstraints}
-              geneConstraintsByGeneId={geneConstraintsByGeneId}
+              transcriptsById={gene.geneId === constraintGeneId ? transcriptsById : null}
               showInlineDetails={!mainGeneId}
               compact
             />
@@ -833,10 +813,6 @@ class VariantGenes extends React.PureComponent {
       geneId => (variant.transcripts[geneId][0] || {}).majorConsequence,
     ).filter(consequence => consequence).map(consequence => consequence.replace(/_/g, ' '))))].join(', ')
 
-    const constraintGenes = genes.map(
-      gene => getConstraintGene(gene, variant, mainTranscriptConstraints, geneConstraintsByGeneId),
-    )
-
     return (
       <div>
         <ButtonLink fontWeight="bold" size="large" onClick={this.showGenes}>{`${geneIds.length} Genes`}</ButtonLink>
@@ -846,7 +822,7 @@ class VariantGenes extends React.PureComponent {
           <div>
             {[...GENE_DISEASE_DETAIL_SECTIONS, ...GENE_DETAIL_SECTIONS].map(
               ({ showDetails, detailsDisplay, expandedDisplay, expandedLabel, ...sectionConfig }) => {
-                const sectionGenes = constraintGenes.filter(gene => showDetails(gene))
+                const sectionGenes = genes.filter(gene => showDetails(gene))
                 return (
                   <GeneDetailSection
                     key={sectionConfig.label}
@@ -873,7 +849,7 @@ class VariantGenes extends React.PureComponent {
 
 const mapAllGenesStateToProps = (state, ownProps) => ({
   genesById: getGenesById(state),
-  ...getConstraintProps(state, ownProps),
+  transcriptsById: getTranscriptsById(state),
   ...getRnaSeqProps(state, ownProps),
 })
 
