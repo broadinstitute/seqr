@@ -412,8 +412,8 @@ const CONSTRAINT_DETAIL_SECTIONS = [
     label: 'LOF CONSTR',
     showDetails: gene => !gene.hideConstraints && (
       isLofConstrained(gene.constraints) ||
-      (gene.cnSensitivity.phi && gene.cnSensitivity.phi > HI_THRESHOLD) ||
-      (gene.sHet.postMean && gene.sHet.postMean > SHET_THRESHOLD)
+      (gene.cnSensitivity?.phi && gene.cnSensitivity.phi > HI_THRESHOLD) ||
+      (gene.sHet?.postMean && gene.sHet.postMean > SHET_THRESHOLD)
     ),
     detailsDisplay: gene => (
       <List bulleted>
@@ -432,14 +432,14 @@ const CONSTRAINT_DETAIL_SECTIONS = [
             {GENE_CONSTRAINT_HELP}
           </List.Item>
         )}
-        {gene.sHet.postMean > SHET_THRESHOLD && (
+        {gene.sHet?.postMean > SHET_THRESHOLD && (
           <List.Item>
             This gene has a Shet score of &nbsp;
             {gene.sHet.postMean.toPrecision(4)}
             <a href="https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10245655" target="_blank" rel="noreferrer"> Zeng (2023)</a>
           </List.Item>
         )}
-        {gene.cnSensitivity.phi > HI_THRESHOLD && (
+        {gene.cnSensitivity?.phi > HI_THRESHOLD && (
           <List.Item>
             This gene has a haploinsufficiency (HI) score of &nbsp;
             {gene.cnSensitivity.phi.toPrecision(4)}
@@ -552,13 +552,13 @@ const getDetailSections = (configs, gene, compact, labelProps, individualGeneDat
       compact={compact}
       details={detail}
       {...sectionConfig}
-      {...labelProps}
+      {...(labelProps || {})}
     />
   )
 ))
 
 export const TranscriptConstraintLabels = ({ constraints }) => getDetailSections(
-  CONSTRAINT_DETAIL_SECTIONS, { constraints, cnSensitivity: {}, sHet: {} }, false, {},
+  CONSTRAINT_DETAIL_SECTIONS, { constraints },
 )
 
 TranscriptConstraintLabels.propTypes = {
