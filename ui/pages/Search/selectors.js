@@ -282,7 +282,6 @@ export const getSearchGeneBreakdownValues = createSelector(
     ...(genesById[geneId] || {
       geneId, geneSymbol: geneId, omimPhenotypes: [], cnSensitivity: {}, sHet: {},
     }),
-    constraints: {},
   })),
 )
 
