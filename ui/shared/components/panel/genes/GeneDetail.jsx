@@ -195,7 +195,7 @@ const STAT_DETAILS = [
   { title: 'Coding Size', content: gene => `${((gene.codingRegionSizeGrch38 || gene.codingRegionSizeGrch37) / 1000).toPrecision(2)}kb` },
   {
     title: 'Missense Constraint',
-    scoreField: 'constraints',
+    isConstraint: true,
     fields: [{ field: 'misZ', rankField: 'misZRank', label: 'z-score' }],
     rankDescription: 'constrained',
     note: (
@@ -208,7 +208,7 @@ const STAT_DETAILS = [
   },
   {
     title: 'LoF Constraint',
-    scoreField: 'constraints',
+    isConstraint: true,
     fields: [
       { field: 'louef', rankField: 'louefRank', label: 'louef' },
       { field: 'pli', rankField: 'pliRank', label: 'pLI-score' },
@@ -304,9 +304,11 @@ const GeneDetailContent = React.memo(({ gene, geneConstraints, user, updateGeneN
   if (otherGeneNames.length > 0) {
     basicDetails.splice(1, 0, { title: 'Other Gene Names', content: otherGeneNames.join(', ') })
   }
-  const geneScores = { ...gene, constraints: geneConstraints }
-  const statDetails = STAT_DETAILS.map(({ title, content, scoreField, ...props }) => ({
-    title, content: content ? content(gene) : <ScoreDetails scores={geneScores[scoreField]} {...props} />,
+  const statDetails = STAT_DETAILS.map(({ title, content, scoreField, isConstraint, ...props }) => ({
+    title,
+    content: content ? content(gene) : (
+      <ScoreDetails scores={isConstraint ? geneConstraints : gene[scoreField]} {...props} />
+    ),
   }))
 
   const associationDetails = [
