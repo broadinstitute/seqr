@@ -7,7 +7,7 @@ import { connect } from 'react-redux'
 import { Grid, Popup, Loader, Label } from 'semantic-ui-react'
 
 import { loadGene, updateGeneNote } from 'redux/rootReducer'
-import { getGenesIsLoading, getGenesById, getUser, getGeneConstraintsByGeneId } from 'redux/selectors'
+import { getGenesIsLoading, getGenesById, getUser, getMainConstraintByGeneId } from 'redux/selectors'
 import { getDecipherGeneLink, GENE_CONSTRAINT_VERSION } from 'shared/utils/constants'
 import { SectionHeader, ColoredLabel, HelpIcon } from '../../StyledComponents'
 import DataLoader from '../../DataLoader'
@@ -442,7 +442,7 @@ const mapDispatchToProps = {
 
 const mapStateToProps = (state, ownProps) => ({
   gene: getGenesById(state)[ownProps.geneId],
-  geneConstraints: getGeneConstraintsByGeneId(state)[ownProps.geneId],
+  geneConstraints: getMainConstraintByGeneId(state)[ownProps.geneId],
   loading: getGenesIsLoading(state),
   user: getUser(state),
 })

@@ -16,7 +16,7 @@ import {
 import {
   getVariantTagsByGuid, getVariantNotesByGuid, getSavedVariantsByGuid, getAnalysisGroupsByGuid, getGenesById, getUser,
   getFamiliesByGuid, getProjectsByGuid, getIndividualsByGuid, getRnaSeqDataByIndividual,
-  getPhenotypeGeneScoresByIndividual, getCurrentAnalysisGroupFamilyGuids, getVariantsById, getGeneConstraintsByGeneId,
+  getPhenotypeGeneScoresByIndividual, getCurrentAnalysisGroupFamilyGuids, getVariantsById, getMainConstraintByGeneId,
 } from 'redux/selectors'
 
 export const getIndividualGeneDataByFamilyGene = createSelector(
@@ -243,14 +243,14 @@ export const getVisibleSortedSavedVariants = createSelector(
   getFamiliesByGuid,
   getProjectsByGuid,
   getIndividualGeneDataByFamilyGene,
-  getGeneConstraintsByGeneId,
+  getMainConstraintByGeneId,
   (pairedFilteredSavedVariants, { sort = SORT_BY_FAMILY_GUID }, visibleIndices, genesById, user, variantTagsByGuid,
-    familiesByGuid, projectsByGuid, individualGeneDataByFamilyGene, geneConstraintsByGeneId) => {
+    familiesByGuid, projectsByGuid, individualGeneDataByFamilyGene, mainConstraintByGeneId) => {
     // Always secondary sort on xpos
     pairedFilteredSavedVariants.sort((a, b) => VARIANT_SORT_LOOKUP[sort](
       Array.isArray(a) ? a[0] : a, Array.isArray(b) ? b[0] : b,
       genesById, variantTagsByGuid, user, familiesByGuid, projectsByGuid, individualGeneDataByFamilyGene,
-      geneConstraintsByGeneId,
+      mainConstraintByGeneId,
     ) || (Array.isArray(a) ? a[0] : a).xpos - (Array.isArray(b) ? b[0] : b).xpos)
     return pairedFilteredSavedVariants.slice(...visibleIndices)
   },

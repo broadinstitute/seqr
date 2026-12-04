@@ -125,7 +125,7 @@ export const getActiveDatasetsByIndividual = createSelector(
   }), {}),
 )
 
-export const getGeneConstraintsByGeneId = createSelector(
+export const getMainConstraintByGeneId = createSelector(
   getTranscriptsById,
   transcriptsById => Object.values(transcriptsById || {}).filter(
     ({ constraints, isManeSelect, canonical }) => constraints && (isManeSelect || canonical),

@@ -102,7 +102,7 @@ test('getVisibleSortedSavedVariants', () => {
 })
 
 test('constraint sort uses the summed misZ and LOEUF ranks of the most constrained gene on the row', () => {
-  const geneConstraintsByGeneId = {
+  const mainConstraintByGeneId = {
     GENE_A: { misZRank: 100, louefRank: 200 },
     GENE_B: { misZRank: 10, louefRank: 500 },
     GENE_C: {},
@@ -113,7 +113,7 @@ test('constraint sort uses the summed misZ and LOEUF ranks of the most constrain
     { variantId: 'A', transcripts: { GENE_B: [], GENE_A: [] } },
   ]
   const sorted = variants.sort((a, b) => VARIANT_SORT_LOOKUP.CONSTRAINT(
-    a, b, {}, {}, {}, {}, {}, {}, geneConstraintsByGeneId,
+    a, b, {}, {}, {}, {}, {}, {}, mainConstraintByGeneId,
   ))
   expect(sorted.map(({ variantId }) => variantId)).toEqual(['A', 'B', 'none'])
 })

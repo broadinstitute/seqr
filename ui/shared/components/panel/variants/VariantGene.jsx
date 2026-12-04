@@ -6,7 +6,7 @@ import { NavLink } from 'react-router-dom'
 import { Label, Popup, List, Header, Segment, Divider, Table, Button, Loader } from 'semantic-ui-react'
 
 import {
-  getGenesById, getLocusListsByGuid, getFamiliesByGuid, getTranscriptsById, getGeneConstraintsByGeneId,
+  getGenesById, getLocusListsByGuid, getFamiliesByGuid, getTranscriptsById, getMainConstraintByGeneId,
 } from 'redux/selectors'
 import DataTable from 'shared/components/table/DataTable'
 import { panelAppUrl, moiToMoiInitials } from '../../../utils/panelAppUtils'
@@ -635,7 +635,7 @@ const getMainTranscriptConstraints = (state, { variant }) => {
   }
   const { transcriptId } = getVariantMainTranscript(variant)
   return transcriptId ? getTranscriptsById(state)?.[transcriptId]?.constraints :
-    getGeneConstraintsByGeneId(state)[getVariantMainGeneId(variant)]
+    getMainConstraintByGeneId(state)[getVariantMainGeneId(variant)]
 }
 
 export const BaseVariantGene = React.memo(({
@@ -760,7 +760,7 @@ const getRnaSeqProps = (state, ownProps) => ({
 
 const getConstraintProps = (state, ownProps) => ({
   mainTranscriptConstraints: getMainTranscriptConstraints(state, ownProps),
-  geneConstraintsByGeneId: getGeneConstraintsByGeneId(state),
+  geneConstraintsByGeneId: getMainConstraintByGeneId(state),
 })
 
 const mapStateToProps = (state, ownProps) => ({

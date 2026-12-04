@@ -1401,11 +1401,14 @@ const VARIANT_SORT_OPTONS = [
   {
     value: SORT_BY_CONSTRAINT,
     text: 'Constraint',
-    comparator: (a, b, genesById, _tag, _user, _family, _project, _geneData, geneConstraintsByGeneId) => (
+    comparator: (
+      a, b, genesById, tagsByGuid, user, familiesByGuid, projectByGuid, individualGeneDataByFamilyGene,
+      mainConstraintByGeneId,
+    ) => (
       Math.min(...Object.keys(a.transcripts || {}).reduce(
-        (acc, geneId) => [...acc, getGeneConstraintSortScore({ constraints: geneConstraintsByGeneId[geneId] })], [],
+        (acc, geneId) => [...acc, getGeneConstraintSortScore({ constraints: mainConstraintByGeneId[geneId] })], [],
       )) - Math.min(...Object.keys(b.transcripts || {}).reduce(
-        (acc, geneId) => [...acc, getGeneConstraintSortScore({ constraints: geneConstraintsByGeneId[geneId] })], [],
+        (acc, geneId) => [...acc, getGeneConstraintSortScore({ constraints: mainConstraintByGeneId[geneId] })], [],
       ))),
   },
   {
