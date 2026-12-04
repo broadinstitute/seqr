@@ -4,29 +4,21 @@ from dataclasses import dataclass, field
 from enum import Enum
 from functools import cmp_to_key
 
+import edlib
 import pysam
 
-SV_ALT_MATCH = re.compile(r'\<(?P<SVTYPE>.*)\>')
 SUB_CHUNK_THRESHOLD = 100
+BND_DIST = 100
+MAX_ROLL_LENGTH = 500
 
 
 class SV(Enum):
-    SNP = 0
     DEL = 1
     INS = 2
     DUP = 3
     INV = 4
-    NON = 5
     BND = 6
     UNK = 7
-
-
-class GT(Enum):
-    REF = 0
-    HET = 1
-    HOM = 2
-    NON = 3
-    UNK = 4
 
 
 def _get_svtype(svtype):
@@ -34,18 +26,6 @@ def _get_svtype(svtype):
         return SV.__members__[svtype]
     except KeyError:
         return SV.UNK
-
-
-def _get_gt(gt):
-    if None in gt:
-        return GT.NON
-    if len(gt) != 2:  # noqa: PLR2004
-        return GT.UNK
-    if gt == (0, 0):
-        return GT.REF
-    if gt[0] != gt[1]:
-        return GT.HET
-    return GT.HOM
 
 
 def _overlaps(s1, e1, s2, e2):
@@ -69,50 +49,60 @@ def _sizesim(size_a, size_b):
     return min(size_a, size_b) / float(max(size_a, size_b))
 
 
+def _seqsim(allele1, allele2):
+    allele1 = allele1.upper()
+    allele2 = allele2.upper()
+    scr = edlib.align(allele1, allele2)
+    totlen = len(allele1) + len(allele2)
+    return (totlen - scr['editDistance']) / totlen
+
+
+def _roll_seqsim(a_seq, b_seq):
+    def smallest_rotation(s):
+        doubled = s + s
+        n = len(s)
+        return min(doubled[i : i + n] for i in range(n))
+
+    return _seqsim(smallest_rotation(a_seq), smallest_rotation(b_seq))
+
+
+def _unroll_seqsim(seq_a, seq_b, p):
+    f = p % len(seq_b)
+    unrolled_b = seq_b[-f:] + seq_b[:-f]
+    return _seqsim(seq_a, unrolled_b)
+
+
+def _best_seqsim(a_seq, b_seq, st_dist):
+    if len(a_seq) < MAX_ROLL_LENGTH and len(b_seq) < MAX_ROLL_LENGTH:
+        rssm = _roll_seqsim(a_seq, b_seq)
+    else:
+        rssm = 0
+    return max(
+        rssm,
+        _unroll_seqsim(a_seq, b_seq, st_dist),
+        _unroll_seqsim(a_seq, b_seq, -st_dist),
+        _unroll_seqsim(b_seq, a_seq, st_dist),
+        _unroll_seqsim(b_seq, a_seq, -st_dist),
+        _seqsim(a_seq, b_seq),
+    )
+
+
 @dataclass
 class CollapseParams:
     refdist: int
+    pctseq: float
     pctsize: float
     pctovl: float
     sizemin: int
-    sizemax: int
-    bnddist: int
-    dup_to_ins: bool
     gt: str
-    consolidate: bool
     sorter: object
 
 
 class MatchResult:
-    def __init__(self):
-        self.comp = None
+    def __init__(self, comp):
+        self.comp = comp
         self.matid = None
-        self.sizesim = None
-        self.ovlpct = None
-        self.st_dist = None
-        self.ed_dist = None
         self.state = False
-        self.score = None
-
-    def _calc_score(self):
-        if None not in [self.sizesim, self.ovlpct]:
-            self.score = (self.sizesim + self.ovlpct) / 3.0 * 100
-
-    def __lt__(self, other):
-        def s_abs(value):
-            return -abs(value) if value is not None else -float('inf')
-
-        return (
-            self.state,
-            self.score if self.score is not None else 0,
-            s_abs(self.st_dist),
-            s_abs(self.ed_dist),
-        ) < (
-            other.state,
-            other.score if other.score is not None else 0,
-            s_abs(other.st_dist),
-            s_abs(other.ed_dist),
-        )
 
 
 class VariantRecord:
@@ -138,14 +128,16 @@ class VariantRecord:
             end += size // 2
         return start, end
 
+    def _distance(self, other):
+        astart, aend = self._boundaries()
+        bstart, bend = other._boundaries()
+        return astart - bstart, aend - bend
+
     def _is_bnd(self):
         return '[' in self._record.alts[0] or ']' in self._record.alts[0]
 
     def _is_monrefstar(self):
         return not self.alts or self.alts[0] in (None, '*')
-
-    def _is_multi(self):
-        return len(self.alts) > 1
 
     def _is_single_bnd(self):
         return '.' in (self.alts[0][0], self.alts[0][-1])
@@ -161,16 +153,10 @@ class VariantRecord:
     def _filter_call(self):
         if self._is_monrefstar():
             return True
-        if self._is_multi():
-            msg = f'Cannot compare multi-allelic records. Please split\nline {self}'
-            raise ValueError(msg)
         return self._is_single_bnd()
 
     def _filter_size(self):
-        size = self._var_size()
-        return (self.params.sizemax != -1 and size > self.params.sizemax) or (
-            size < self.params.sizemin
-        )
+        return self._var_size() < self.params.sizemin
 
     def _var_type(self):
         if self._vartype is not None:
@@ -181,26 +167,10 @@ class VariantRecord:
                 return self._vartype
         except (IndexError, AttributeError):
             pass
-        if 'SVTYPE' in self.info:
-            ret_type = self.info['SVTYPE']
-            if isinstance(ret_type, list | tuple):
-                ret_type = ret_type[0]
-            self._vartype = _get_svtype(ret_type)
-            return self._vartype
-        if self._is_resolved():
-            if len(self.ref) < len(self.alts[0]):
-                ret_type = 'INS'
-            elif len(self.ref) > len(self.alts[0]):
-                ret_type = 'DEL'
-            else:
-                ret_type = 'SNP' if len(self.ref) == 1 else 'UNK'
-            self._vartype = _get_svtype(ret_type)
-            return self._vartype
-        mat = SV_ALT_MATCH.match(self.alts[0]) if self.alts is not None else None
-        if mat is not None:
-            self._vartype = _get_svtype(mat.groupdict()['SVTYPE'].split(':')[0])
-            return self._vartype
-        self._vartype = SV.UNK
+        ret_type = self.info['SVTYPE']
+        if isinstance(ret_type, list | tuple):
+            ret_type = ret_type[0]
+        self._vartype = _get_svtype(ret_type)
         return self._vartype
 
     def _var_size(self):
@@ -217,29 +187,14 @@ class VariantRecord:
                 size = abs(int(size))
                 self._varsize = size
                 return size
-            except (TypeError, ValueError):
+            except ValueError:
                 pass
-        if not self._is_resolved() and self.alts is not None and self.alts[0].count('<'):
-            start, end = self._boundaries()
-            size = end - start
-        else:
-            r_len = len(self.ref)
-            a_len = len(self.alts[0])
-            if r_len == a_len:
-                size = 0 if r_len == 1 else r_len
-            else:
-                size = abs(r_len - a_len)
-        self._varsize = size
-        return size
+        start, end = self._boundaries()
+        self._varsize = end - start
+        return self._varsize
 
     def _same_type(self, other):
-        a_type = self._var_type()
-        b_type = other._var_type()
-        if self.params.dup_to_ins and a_type == SV.DUP:
-            a_type = SV.INS
-        if self.params.dup_to_ins and b_type == SV.DUP:
-            b_type = SV.INS
-        return a_type == b_type
+        return self._var_type() == other._var_type()
 
     def _sizesim(self, other):
         return _sizesim(self._var_size(), other._var_size())
@@ -248,6 +203,16 @@ class VariantRecord:
         astart, aend = self._boundaries(ins_inflate)
         bstart, bend = other._boundaries(ins_inflate)
         return _reciprocal_overlap(astart, aend, bstart, bend)
+
+    def _seqsim(self, other):
+        if self.ref == other.ref and self.alts[0] == other.alts[0]:
+            return 1.0
+        a_seq = self.alts[0].upper()
+        b_seq = other.alts[0].upper()
+        st_dist, ed_dist = self._distance(other)
+        if st_dist == 0 or ed_dist == 0:
+            return _seqsim(a_seq, b_seq)
+        return _best_seqsim(a_seq, b_seq, st_dist)
 
     def _bnd_direction_strand(self):
         bnd = self.alts[0]
@@ -276,19 +241,17 @@ class VariantRecord:
 
     def _bnd_match(self, other):
         def bounds(entry, pos, key):
-            start = pos - self.params.bnddist
-            end = pos + self.params.bnddist
+            start = pos - BND_DIST
+            end = pos + BND_DIST
             key = 'CI' + key
             if key in entry.info:
                 start -= abs(entry.info[key][1])
                 end += abs(entry.info[key][1])
             return start, end
 
-        ret = MatchResult()
-        ret.comp = other
+        ret = MatchResult(other)
         if self.chrom != other.chrom:
             return ret
-        ret.st_dist = self.pos - other.pos
         if not _overlaps(
             *bounds(self, self.pos, 'POS'),
             *bounds(other, other.pos, 'POS'),
@@ -298,7 +261,6 @@ class VariantRecord:
         c_pos2 = other._bnd_position()
         if b_pos2[0] != c_pos2[0]:
             return ret
-        ret.ed_dist = b_pos2[1] - c_pos2[1]
         if not _overlaps(
             *bounds(self, b_pos2[1], 'END'),
             *bounds(other, c_pos2[1], 'END'),
@@ -306,27 +268,12 @@ class VariantRecord:
             return ret
         if self._bnd_direction_strand() != other._bnd_direction_strand():
             return ret
-        if self.params.bnddist > 0:
-            ret.score = max(
-                0,
-                (
-                    1
-                    - ((abs(ret.st_dist) + abs(ret.ed_dist)) / 2)
-                    / (self.params.bnddist * 2)
-                )
-                * 100,
-            )
-        else:
-            ret.score = int(ret.state) * 100
         ret.state = True
         return ret
 
     def _var_match(self, other):
-        ret = MatchResult()
-        ret.comp = other
-        ret.state = True
+        ret = MatchResult(other)
         if not self._same_type(other):
-            ret.state = False
             return ret
         bstart, bend = self._boundaries()
         cstart, cend = other._boundaries()
@@ -336,28 +283,25 @@ class VariantRecord:
             cstart,
             cend,
         ):
-            ret.state = False
             return ret
-        ret.sizesim = self._sizesim(other)
-        if ret.sizesim < self.params.pctsize:
-            ret.state = False
+        if self._sizesim(other) < self.params.pctsize:
             return ret
-        ret.ovlpct = self._recovl(other)
-        if ret.ovlpct < self.params.pctovl:
-            ret.state = False
+        if self._recovl(other) < self.params.pctovl:
             return ret
-        ret.st_dist, ret.ed_dist = bstart - cstart, bend - cend
-        ret._calc_score()
+        if (
+            self.params.pctseq > 0
+            and self._is_resolved()
+            and other._is_resolved()
+            and self._seqsim(other) < self.params.pctseq
+        ):
+            return ret
+        ret.state = True
         return ret
 
     def _match(self, other):
-        if not self._is_bnd() and not other._is_bnd():
-            return self._var_match(other)
-        if self._is_bnd() and other._is_bnd():
+        if self._is_bnd():
             return self._bnd_match(other)
-        ret = MatchResult()
-        ret.comp = other
-        return ret
+        return self._var_match(other)
 
 
 @dataclass
@@ -449,111 +393,6 @@ class DoublePrio:
             check += 1
 
 
-def _collapse_into_entry(entry, others):
-    if not others:
-        return entry
-    others.sort(reverse=True)
-    replace_gts = [GT.REF, GT.NON, GT.UNK]
-    for sample in entry.samples:
-        m_gt = _get_gt(entry.samples[sample]['GT'])
-        if m_gt not in replace_gts:
-            continue
-        n_idx = None
-        for pos, o_match in enumerate(others):
-            o_gt = _get_gt(o_match.comp.samples[sample]['GT'])
-            if o_gt not in replace_gts:
-                n_idx = pos
-                break
-        if n_idx is not None:
-            o_entry = others[n_idx].comp
-            for key in set(
-                entry.samples[sample].keys() + o_entry.samples[sample].keys(),
-            ):
-                try:
-                    entry.samples[sample][key] = o_entry.samples[sample][key]
-                except (TypeError, KeyError):
-                    pass
-            entry.samples[sample].phased = o_entry.samples[sample].phased
-    return entry
-
-
-def _get_ac(gt):
-    return sum(1 for allele in gt if allele == 1)
-
-
-def _get_none(entry, key):
-    cnt = entry.header.formats[key].number
-    if cnt in [1, 'A', '.']:
-        return None
-    if cnt == 'R':
-        return (None, None)
-    return (None, None, None)
-
-
-def _fmt_none(value):
-    if isinstance(value, tuple | list):
-        for i in value:
-            if i is not None:
-                return value
-        return None
-    return value
-
-
-def _gt_aware_consolidate(entry, others):
-    if not others:
-        return entry
-    all_fmts = set(entry.samples[0].keys())
-    for i in others:
-        all_fmts.update(i.comp.samples[0].keys())
-    all_fmts.remove('GT')
-    all_fmts = sorted(all_fmts)
-    for sample in entry.samples:
-        new_fmts = {'GT': 0}
-        if None in entry.samples[sample]['GT']:
-            o_gt = None
-            i_phased = False
-            i = 0
-            while o_gt is None and i < len(others):
-                m_fmt = others[i].comp.samples[sample]
-                if None not in m_fmt['GT']:
-                    i_phased = m_fmt.phased
-                    o_gt = m_fmt['GT']
-                i += 1
-            if o_gt:
-                entry.samples[sample]['GT'] = o_gt
-                entry.samples[sample].phased = i_phased
-        new_fmts['GT'] += _get_ac(entry.samples[sample]['GT'])
-        for k in all_fmts:
-            new_fmts[k] = (
-                None
-                if k not in entry.samples[sample].keys()
-                else _fmt_none(entry.samples[sample][k])
-            )
-        for o in others:
-            o_entry = o.comp
-            new_fmts['GT'] += _get_ac(o_entry.samples[sample]['GT'])
-            for k in all_fmts:
-                rpl_val = (
-                    None
-                    if k not in o_entry.samples[sample]
-                    else _fmt_none(o_entry.samples[sample][k])
-                )
-                if rpl_val and new_fmts[k] is None:
-                    new_fmts[k] = rpl_val
-        if new_fmts['GT'] == 0:
-            new_fmts['GT'] = (0, 0)
-        elif new_fmts['GT'] == 1:
-            new_fmts['GT'] = (0, 1)
-        else:
-            new_fmts['GT'] = (1, 1)
-        for key in all_fmts:
-            val = new_fmts[key]
-            if val is None:
-                val = _get_none(entry, key)
-            entry.samples[sample][key] = val
-    return entry
-
-
 def _sort_length(b1, b2):
     s1 = b1._var_size()
     s2 = b2._var_size()
@@ -600,13 +439,6 @@ def _collapse_chunk(chunk, params):
         prio._get_matches(next_idx, m_collap, params)
         ret.append(m_collap)
 
-    if params.consolidate:
-        for val in ret:
-            if params.gt != 'off':
-                val.entry = _gt_aware_consolidate(val.entry, val.matches)
-            else:
-                val.entry = _collapse_into_entry(val.entry, val.matches)
-
     ret.extend(CollapsedCalls(i, None) for i in chunk_dict['__filtered'])
     ret.sort(key=cmp_to_key(lambda x, y: x.entry.pos - y.entry.pos))
     return ret
@@ -618,9 +450,6 @@ def _chunker(params, entries):
     cur_chunk = defaultdict(list)
     for entry in entries:
         if entry._filter_call():
-            cur_chunk['__filtered'].append(entry)
-            continue
-        if entry._is_bnd() and params.bnddist == -1:
             cur_chunk['__filtered'].append(entry)
             continue
         if not entry._is_bnd() and entry._filter_size():
@@ -753,26 +582,20 @@ def collapse(  # noqa: PLR0913
     output_vcf,
     *,
     refdist=500,
+    pctseq=0.95,
     pctsize=0.95,
     pctovl=0.0,
     sizemin=50,
-    sizemax=50000,
-    bnddist=100,
-    dup_to_ins=False,
     keep='first',
     gt='off',
-    consolidate=True,
 ):
     params = CollapseParams(
         refdist=refdist,
+        pctseq=pctseq,
         pctsize=pctsize,
         pctovl=pctovl,
         sizemin=sizemin,
-        sizemax=sizemax,
-        bnddist=bnddist,
-        dup_to_ins=dup_to_ins,
         gt=gt,
-        consolidate=consolidate,
         sorter=SORTS[keep],
     )
     with pysam.VariantFile(input_vcf) as vcf_in:
