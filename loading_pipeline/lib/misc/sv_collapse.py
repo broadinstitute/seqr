@@ -88,11 +88,16 @@ def _best_seqsim(a_seq, b_seq, st_dist):
 
 
 @dataclass
+class TypeParams:
+    refdist: int = 500
+    pctseq: float = 0.95
+    pctsize: float = 0.95
+    pctovl: float = 0.0
+
+
+@dataclass
 class CollapseParams:
-    refdist: int
-    pctseq: float
-    pctsize: float
-    pctovl: float
+    type_params: dict
     sizemin: int
     gt: str
     sorter: object
@@ -118,6 +123,13 @@ class VariantRecord:
 
     def _get_record(self):
         return self._record
+
+    def _svtype(self):
+        svtype = self.info['SVTYPE']
+        return svtype[0] if isinstance(svtype, list | tuple) else svtype
+
+    def _type_params(self):
+        return self.params.type_params[self._svtype()]
 
     def _boundaries(self, ins_inflate=False):
         start = self.start
@@ -151,6 +163,8 @@ class VariantRecord:
         )
 
     def _filter_call(self):
+        if self._svtype() not in self.params.type_params:
+            return True
         if self._is_monrefstar():
             return True
         return self._is_single_bnd()
@@ -167,10 +181,7 @@ class VariantRecord:
                 return self._vartype
         except (IndexError, AttributeError):
             pass
-        ret_type = self.info['SVTYPE']
-        if isinstance(ret_type, list | tuple):
-            ret_type = ret_type[0]
-        self._vartype = _get_svtype(ret_type)
+        self._vartype = _get_svtype(self._svtype())
         return self._vartype
 
     def _var_size(self):
@@ -194,7 +205,7 @@ class VariantRecord:
         return self._varsize
 
     def _same_type(self, other):
-        return self._var_type() == other._var_type()
+        return self._svtype() == other._svtype()
 
     def _sizesim(self, other):
         return _sizesim(self._var_size(), other._var_size())
@@ -275,24 +286,25 @@ class VariantRecord:
         ret = MatchResult(other)
         if not self._same_type(other):
             return ret
+        type_params = self._type_params()
         bstart, bend = self._boundaries()
         cstart, cend = other._boundaries()
         if not _overlaps(
-            bstart - self.params.refdist,
-            bend + self.params.refdist,
+            bstart - type_params.refdist,
+            bend + type_params.refdist,
             cstart,
             cend,
         ):
             return ret
-        if self._sizesim(other) < self.params.pctsize:
+        if self._sizesim(other) < type_params.pctsize:
             return ret
-        if self._recovl(other) < self.params.pctovl:
+        if self._recovl(other) < type_params.pctovl:
             return ret
         if (
-            self.params.pctseq > 0
+            type_params.pctseq > 0
             and self._is_resolved()
             and other._is_resolved()
-            and self._seqsim(other) < self.params.pctseq
+            and self._seqsim(other) < type_params.pctseq
         ):
             return ret
         ret.state = True
@@ -377,7 +389,7 @@ class DoublePrio:
             if mat.state:
                 self.mask[self.secondary[check][self.SEC_PRIM]] = False
                 dest_collapse.matches.append(mat)
-            elif base._sizesim(candidate) < params.pctsize:
+            elif base._sizesim(candidate) < base._type_params().pctsize:
                 return False
             return True
 
@@ -445,6 +457,7 @@ def _collapse_chunk(chunk, params):
 
 
 def _chunker(params, entries):
+    max_refdist = max(p.refdist for p in params.type_params.values())
     cur_chrom = None
     cur_end = 0
     cur_chunk = defaultdict(list)
@@ -457,7 +470,7 @@ def _chunker(params, entries):
             continue
 
         new_chrom = cur_chrom and entry.chrom != cur_chrom
-        new_chunk = cur_end and cur_end + params.refdist < entry.start
+        new_chunk = cur_end and cur_end + max_refdist < entry.start
         if new_chunk or new_chrom:
             yield cur_chunk
             cur_end = 0
@@ -523,7 +536,7 @@ def _merge_intervals(intervals):
     return merged
 
 
-def _tree_size_chunker(params, chunks):
+def _tree_size_chunker(chunks):
     for chunk in chunks:
         if len(chunk['base']) < SUB_CHUNK_THRESHOLD:
             yield chunk
@@ -532,14 +545,14 @@ def _tree_size_chunker(params, chunks):
         to_add = []
         for entry in chunk['base']:
             sz = entry._var_size()
-            diff = sz * (1 - params.pctsize)
+            diff = sz * (1 - entry._type_params().pctsize)
             sz *= -1 if entry._var_type() == SV.DEL else 1
             to_add.append((sz - diff, sz + diff, LinkedList(entry)))
         for intv in _merge_intervals(to_add):
             yield {'base': intv[2]._to_list(), '__filtered': []}
 
 
-def _tree_dist_chunker(params, chunks):
+def _tree_dist_chunker(chunks):
     chunk_count = 0
     for chunk in chunks:
         if len(chunk['base']) < SUB_CHUNK_THRESHOLD:
@@ -550,9 +563,8 @@ def _tree_dist_chunker(params, chunks):
         to_add = []
         for entry in chunk['base']:
             st, ed = entry._boundaries()
-            to_add.append(
-                (st - params.refdist, ed + params.refdist, LinkedList(entry)),
-            )
+            refdist = entry._type_params().refdist
+            to_add.append((st - refdist, ed + refdist, LinkedList(entry)))
         for intv in _merge_intervals(to_add):
             chunk_count += 1
             yield {'base': intv[2]._to_list(), '__filtered': []}, chunk_count
@@ -577,23 +589,17 @@ def _annotate_removed_entry(entry, match, header):
     entry.info['MatchId'] = match.matid
 
 
-def collapse(  # noqa: PLR0913
+def collapse(
     input_vcf,
     output_vcf,
     *,
-    refdist=500,
-    pctseq=0.95,
-    pctsize=0.95,
-    pctovl=0.0,
+    type_params,
     sizemin=50,
     keep='first',
     gt='off',
 ):
     params = CollapseParams(
-        refdist=refdist,
-        pctseq=pctseq,
-        pctsize=pctsize,
-        pctovl=pctovl,
+        type_params=type_params,
         sizemin=sizemin,
         gt=gt,
         sorter=SORTS[keep],
@@ -601,10 +607,7 @@ def collapse(  # noqa: PLR0913
     with pysam.VariantFile(input_vcf) as vcf_in:
         header = _edit_header(vcf_in.header)
         entries = (VariantRecord(record, params) for record in vcf_in)
-        chunks = _tree_dist_chunker(
-            params,
-            _tree_size_chunker(params, _chunker(params, entries)),
-        )
+        chunks = _tree_dist_chunker(_tree_size_chunker(_chunker(params, entries)))
         with pysam.VariantFile(output_vcf, 'w', header=header) as vcf_out:
             for chunk in chunks:
                 for collap in _collapse_chunk(chunk, params):
