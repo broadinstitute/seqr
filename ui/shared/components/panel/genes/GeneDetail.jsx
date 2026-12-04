@@ -32,6 +32,7 @@ const geneSection = details => (
       <Grid.Row key={row.title}>
         <Grid.Column width={2} textAlign="right">
           <b>{row.title}</b>
+          {row.help && <Popup position="right center" trigger={<HelpIcon />} content={row.help} size="small" />}
         </Grid.Column>
         <Grid.Column width={14}>{row.content}</Grid.Column>
       </Grid.Row>
@@ -189,6 +190,7 @@ export const GENE_CONSTRAINT_HELP = (
     &nbsp;for more information.
   </span>
 )
+const CONSTRAINT_TRANSCRIPT_HELP = 'Information here pertains to the MANE Select or canonical transcript for a given gene'
 const HAPLOINSUFFICIENT_FIELDS = [{ field: 'phi', label: 'pHaplo' }]
 const TRIPLOSENSITIVE_FIELDS = [{ field: 'pts', label: 'pTriplo' }]
 const STAT_DETAILS = [
@@ -306,6 +308,7 @@ const GeneDetailContent = React.memo(({ gene, geneConstraints, user, updateGeneN
   }
   const statDetails = STAT_DETAILS.map(({ title, content, scoreField, isConstraint, ...props }) => ({
     title,
+    help: isConstraint && CONSTRAINT_TRANSCRIPT_HELP,
     content: content ? content(gene) : (
       <ScoreDetails scores={isConstraint ? geneConstraints : gene[scoreField]} {...props} />
     ),
@@ -374,15 +377,7 @@ const GeneDetailContent = React.memo(({ gene, geneConstraints, user, updateGeneN
       ))}
       <SectionHeader>Basics</SectionHeader>
       {geneSection(basicDetails)}
-      <SectionHeader>
-        Stats
-        <Popup
-          position="right center"
-          trigger={<HelpIcon />}
-          content="Information here pertains to the MANE Select or canonical transcript for a given gene"
-          size="small"
-        />
-      </SectionHeader>
+      <SectionHeader>Stats</SectionHeader>
       {geneSection(statDetails)}
       <SectionHeader>Disease Associations</SectionHeader>
       {geneSection(associationDetails)}
