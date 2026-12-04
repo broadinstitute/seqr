@@ -729,18 +729,13 @@ def _tree_dist_chunker(params, chunks):
             yield {'base': intv[2]._to_list(), '__filtered': []}, chunk_count
 
 
-def _edit_kept_header(header):
+def _edit_header(header):
     header = header.copy()
     header.add_line(
         '##INFO=<ID=CollapseId,Number=1,Type=String,'
         'Description="Truvari uid to help tie output.vcf and output.collapsed.vcf '
         'entries together">',
     )
-    return header
-
-
-def _edit_removed_header(header):
-    header = header.copy()
     header.add_line(
         '##INFO=<ID=MatchId,Number=.,Type=String,'
         'Description="Tuple of base and comparison call ids which were matched">',
@@ -755,8 +750,7 @@ def _annotate_removed_entry(entry, match, header):
 
 def collapse(  # noqa: PLR0913
     input_vcf,
-    kept_vcf,
-    removed_vcf,
+    output_vcf,
     *,
     refdist=500,
     pctsize=0.95,
@@ -782,25 +776,21 @@ def collapse(  # noqa: PLR0913
         sorter=SORTS[keep],
     )
     with pysam.VariantFile(input_vcf) as vcf_in:
-        kept_header = _edit_kept_header(vcf_in.header)
-        removed_header = _edit_removed_header(vcf_in.header)
+        header = _edit_header(vcf_in.header)
         entries = (VariantRecord(record, params) for record in vcf_in)
         chunks = _tree_dist_chunker(
             params,
             _tree_size_chunker(params, _chunker(params, entries)),
         )
-        with (
-            pysam.VariantFile(kept_vcf, 'w', header=kept_header) as kept_out,
-            pysam.VariantFile(removed_vcf, 'w', header=removed_header) as removed_out,
-        ):
+        with pysam.VariantFile(output_vcf, 'w', header=header) as vcf_out:
             for chunk in chunks:
                 for collap in _collapse_chunk(chunk, params):
                     if not collap.matches:
-                        collap.entry.translate(kept_header)
-                        kept_out.write(collap.entry._get_record())
+                        collap.entry.translate(header)
+                        vcf_out.write(collap.entry._get_record())
                         continue
-                    collap._annotate_entry(kept_header)
-                    kept_out.write(collap.entry._get_record())
+                    collap._annotate_entry(header)
+                    vcf_out.write(collap.entry._get_record())
                     for match in collap.matches:
-                        _annotate_removed_entry(match.comp, match, removed_header)
-                        removed_out.write(match.comp._get_record())
+                        _annotate_removed_entry(match.comp, match, header)
+                        vcf_out.write(match.comp._get_record())
