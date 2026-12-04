@@ -7,7 +7,7 @@ import Transcripts from './Transcripts'
 
 import {
   STATE1, GENE, VARIANT, MISSENSE_CONSTRAINED_GENE, LOF_CONSTRAINED_GENE, CONSTRAINT_TRANSCRIPTS_BY_ID,
-  NON_PREFERRED_TRANSCRIPT_VARIANT,
+  NON_PREFERRED_TRANSCRIPT_VARIANT, SV_VARIANT_WITH_CONSTRAINED_GENES,
 } from '../fixtures'
 
 configure({ adapter: new Adapter() })
@@ -18,7 +18,7 @@ test('shallow-render without crashing', () => {
   shallow(<Transcripts store={store} gene={GENE} variant={VARIANT} />)
 })
 
-test('shows constraint labels only for main gene transcripts that have constraint scores', () => {
+test('shows constraint labels for every transcript that has constraint scores', () => {
   const store = configureStore()({
     ...STATE1,
     genesById: {
@@ -40,16 +40,13 @@ test('shows constraint labels only for main gene transcripts that have constrain
   const wrapper = mountTranscripts(NON_PREFERRED_TRANSCRIPT_VARIANT)
   const text = wrapper.text()
   expect(text.match(/MISSENSE CONSTR/g)).toHaveLength(2)
-  expect(text).not.toContain('LOF CONSTR')
+  expect(text.match(/LOF CONSTR/g)).toHaveLength(1)
   const popupText = wrapper.find('Popup').map(popup => mount(<div>{popup.prop('content')}</div>).text()).join(' ')
   expect(popupText).toContain('This transcript ranks as the 3,201st')
+  expect(popupText).toContain('This transcript ranks as the 1,349th')
+  expect(popupText).toContain('This transcript ranks as the 2,225th')
+  expect(popupText).not.toContain('haploinsufficiency')
 
-  const mainTranscriptText = labelText(
-    { ...NON_PREFERRED_TRANSCRIPT_VARIANT, selectedMainTranscriptId: 'ENST00000611883' },
-  )
-  expect(mainTranscriptText.match(/LOF CONSTR/g)).toHaveLength(1)
-  expect(mainTranscriptText).not.toContain('MISSENSE CONSTR')
-
-  const svText = labelText({ ...NON_PREFERRED_TRANSCRIPT_VARIANT, svType: 'DEL' })
+  const svText = labelText({ ...NON_PREFERRED_TRANSCRIPT_VARIANT, transcripts: SV_VARIANT_WITH_CONSTRAINED_GENES.transcripts })
   expect(svText).not.toContain('CONSTR')
 })
