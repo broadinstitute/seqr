@@ -2,7 +2,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from enum import Enum
-from functools import cmp_to_key, total_ordering
+from functools import cmp_to_key
 
 import pysam
 
@@ -63,10 +63,10 @@ def _reciprocal_overlap(astart, aend, bstart, bend):
 def _sizesim(size_a, size_b):
     if size_a == 0 or size_b == 0:
         if size_a == size_b:
-            return 1, 0
+            return 1
         size_a = max(size_a, 1)
         size_b = max(size_b, 1)
-    return min(size_a, size_b) / float(max(size_a, size_b)), size_a - size_b
+    return min(size_a, size_b) / float(max(size_a, size_b))
 
 
 @dataclass
@@ -83,26 +83,20 @@ class CollapseParams:
     sorter: object
 
 
-@total_ordering
 class MatchResult:
     def __init__(self):
-        self.base = None
         self.comp = None
         self.matid = None
-        self.seqsim = None
         self.sizesim = None
         self.ovlpct = None
-        self.sizediff = None
         self.st_dist = None
         self.ed_dist = None
-        self.gt_match = None
-        self.multi = None
         self.state = False
         self.score = None
 
     def _calc_score(self):
-        if None not in [self.seqsim, self.sizesim, self.ovlpct]:
-            self.score = (self.seqsim + self.sizesim + self.ovlpct) / 3.0 * 100
+        if None not in [self.sizesim, self.ovlpct]:
+            self.score = (self.sizesim + self.ovlpct) / 3.0 * 100
 
     def __lt__(self, other):
         def s_abs(value):
@@ -119,9 +113,6 @@ class MatchResult:
             s_abs(other.st_dist),
             s_abs(other.ed_dist),
         )
-
-    def __eq__(self, other):
-        return self.state == other.state and self.score == other.score
 
 
 class VariantRecord:
@@ -288,14 +279,12 @@ class VariantRecord:
             start = pos - self.params.bnddist
             end = pos + self.params.bnddist
             key = 'CI' + key
-            idx = 0 if key == 'POS' else 1
             if key in entry.info:
-                start -= abs(entry.info[key][idx])
-                end += abs(entry.info[key][idx])
+                start -= abs(entry.info[key][1])
+                end += abs(entry.info[key][1])
             return start, end
 
         ret = MatchResult()
-        ret.base = self
         ret.comp = other
         if self.chrom != other.chrom:
             return ret
@@ -334,7 +323,6 @@ class VariantRecord:
 
     def _var_match(self, other):
         ret = MatchResult()
-        ret.base = self
         ret.comp = other
         ret.state = True
         if not self._same_type(other):
@@ -350,7 +338,7 @@ class VariantRecord:
         ):
             ret.state = False
             return ret
-        ret.sizesim, ret.sizediff = self._sizesim(other)
+        ret.sizesim = self._sizesim(other)
         if ret.sizesim < self.params.pctsize:
             ret.state = False
             return ret
@@ -358,7 +346,6 @@ class VariantRecord:
         if ret.ovlpct < self.params.pctovl:
             ret.state = False
             return ret
-        ret.seqsim = 0
         ret.st_dist, ret.ed_dist = bstart - cstart, bend - cend
         ret._calc_score()
         return ret
@@ -369,7 +356,6 @@ class VariantRecord:
         if self._is_bnd() and other._is_bnd():
             return self._bnd_match(other)
         ret = MatchResult()
-        ret.base = self
         ret.comp = other
         return ret
 
@@ -379,13 +365,10 @@ class CollapsedCalls:
     entry: VariantRecord
     match_id: str
     matches: list = field(default_factory=list)
-    gt_consolidate_count: int = 0
     genotype_mask: list = None
 
     def _annotate_entry(self, header):
         self.entry.translate(header)
-        self.entry.info['NumCollapsed'] = len(self.matches)
-        self.entry.info['NumConsolidated'] = self.gt_consolidate_count
         self.entry.info['CollapseId'] = self.match_id
 
     @staticmethod
@@ -436,7 +419,6 @@ class DoublePrio:
         return None
 
     def _get_matches(self, p_idx, dest_collapse, params):
-        ret = []
         s_idx = self.linked[p_idx]
         base = self.primary[p_idx]
 
@@ -449,11 +431,9 @@ class DoublePrio:
             if mat.state and dest_collapse._gt_conflict(candidate, params.gt):
                 mat.state = False
             if mat.state:
-                matched_to = self.secondary[check][self.SEC_PRIM]
-                ret.append(matched_to)
-                self.mask[matched_to] = False
+                self.mask[self.secondary[check][self.SEC_PRIM]] = False
                 dest_collapse.matches.append(mat)
-            elif base._sizesim(candidate)[0] < params.pctsize:
+            elif base._sizesim(candidate) < params.pctsize:
                 return False
             return True
 
@@ -467,15 +447,13 @@ class DoublePrio:
             if not check_and_add_match(check):
                 break
             check += 1
-        return ret
 
 
 def _collapse_into_entry(entry, others):
     if not others:
-        return entry, 0
+        return entry
     others.sort(reverse=True)
     replace_gts = [GT.REF, GT.NON, GT.UNK]
-    n_consolidate = 0
     for sample in entry.samples:
         m_gt = _get_gt(entry.samples[sample]['GT'])
         if m_gt not in replace_gts:
@@ -487,7 +465,6 @@ def _collapse_into_entry(entry, others):
                 n_idx = pos
                 break
         if n_idx is not None:
-            n_consolidate += 1
             o_entry = others[n_idx].comp
             for key in set(
                 entry.samples[sample].keys() + o_entry.samples[sample].keys(),
@@ -497,7 +474,7 @@ def _collapse_into_entry(entry, others):
                 except (TypeError, KeyError):
                     pass
             entry.samples[sample].phased = o_entry.samples[sample].phased
-    return entry, n_consolidate
+    return entry
 
 
 def _get_ac(gt):
@@ -524,13 +501,12 @@ def _fmt_none(value):
 
 def _gt_aware_consolidate(entry, others):
     if not others:
-        return entry, 0
+        return entry
     all_fmts = set(entry.samples[0].keys())
     for i in others:
         all_fmts.update(i.comp.samples[0].keys())
     all_fmts.remove('GT')
     all_fmts = sorted(all_fmts)
-    n_consolidated = 0
     for sample in entry.samples:
         new_fmts = {'GT': 0}
         if None in entry.samples[sample]['GT']:
@@ -555,9 +531,7 @@ def _gt_aware_consolidate(entry, others):
             )
         for o in others:
             o_entry = o.comp
-            n_c = _get_ac(o_entry.samples[sample]['GT'])
-            n_consolidated += 1 if n_c != 0 else 0
-            new_fmts['GT'] += n_c
+            new_fmts['GT'] += _get_ac(o_entry.samples[sample]['GT'])
             for k in all_fmts:
                 rpl_val = (
                     None
@@ -577,7 +551,7 @@ def _gt_aware_consolidate(entry, others):
             if val is None:
                 val = _get_none(entry, key)
             entry.samples[sample][key] = val
-    return entry, n_consolidated
+    return entry
 
 
 def _sort_length(b1, b2):
@@ -629,17 +603,9 @@ def _collapse_chunk(chunk, params):
     if params.consolidate:
         for val in ret:
             if params.gt != 'off':
-                edited_entry, collapse_cnt = _gt_aware_consolidate(
-                    val.entry,
-                    val.matches,
-                )
+                val.entry = _gt_aware_consolidate(val.entry, val.matches)
             else:
-                edited_entry, collapse_cnt = _collapse_into_entry(
-                    val.entry,
-                    val.matches,
-                )
-            val.entry = edited_entry
-            val.gt_consolidate_count = collapse_cnt
+                val.entry = _collapse_into_entry(val.entry, val.matches)
 
     ret.extend(CollapsedCalls(i, None) for i in chunk_dict['__filtered'])
     ret.sort(key=cmp_to_key(lambda x, y: x.entry.pos - y.entry.pos))
@@ -647,7 +613,6 @@ def _collapse_chunk(chunk, params):
 
 
 def _chunker(params, entries):
-    chunk_count = 0
     cur_chrom = None
     cur_end = 0
     cur_chunk = defaultdict(list)
@@ -665,9 +630,7 @@ def _chunker(params, entries):
         new_chrom = cur_chrom and entry.chrom != cur_chrom
         new_chunk = cur_end and cur_end + params.refdist < entry.start
         if new_chunk or new_chrom:
-            chunk_count += 1
-            yield cur_chunk, chunk_count
-            cur_chrom = None
+            yield cur_chunk
             cur_end = 0
             cur_chunk = defaultdict(list)
 
@@ -675,8 +638,7 @@ def _chunker(params, entries):
         cur_end = max(entry.end, cur_end)
         cur_chunk['base'].append(entry)
 
-    chunk_count += 1
-    yield cur_chunk, chunk_count
+    yield cur_chunk
 
 
 class LinkedList:
@@ -733,13 +695,11 @@ def _merge_intervals(intervals):
 
 
 def _tree_size_chunker(params, chunks):
-    chunk_count = 0
-    for chunk, _ in chunks:
+    for chunk in chunks:
         if len(chunk['base']) < SUB_CHUNK_THRESHOLD:
-            chunk_count += 1
-            yield chunk, chunk_count
+            yield chunk
             continue
-        yield {'__filtered': chunk['__filtered'], 'base': []}, chunk_count
+        yield {'__filtered': chunk['__filtered'], 'base': []}
         to_add = []
         for entry in chunk['base']:
             sz = entry._var_size()
@@ -747,13 +707,12 @@ def _tree_size_chunker(params, chunks):
             sz *= -1 if entry._var_type() == SV.DEL else 1
             to_add.append((sz - diff, sz + diff, LinkedList(entry)))
         for intv in _merge_intervals(to_add):
-            chunk_count += 1
-            yield {'base': intv[2]._to_list(), '__filtered': []}, chunk_count
+            yield {'base': intv[2]._to_list(), '__filtered': []}
 
 
 def _tree_dist_chunker(params, chunks):
     chunk_count = 0
-    for chunk, _ in chunks:
+    for chunk in chunks:
         if len(chunk['base']) < SUB_CHUNK_THRESHOLD:
             chunk_count += 1
             yield chunk, chunk_count
@@ -773,71 +732,25 @@ def _tree_dist_chunker(params, chunks):
 def _edit_kept_header(header):
     header = header.copy()
     header.add_line(
-        '##INFO=<ID=NumCollapsed,Number=1,Type=Integer,'
-        'Description="Number of calls collapsed into this call by truvari">',
-    )
-    header.add_line(
         '##INFO=<ID=CollapseId,Number=1,Type=String,'
         'Description="Truvari uid to help tie output.vcf and output.collapsed.vcf '
         'entries together">',
-    )
-    header.add_line(
-        '##INFO=<ID=NumConsolidated,Number=1,Type=Integer,'
-        'Description="Number of samples consolidated into this call by truvari">',
     )
     return header
 
 
 def _edit_removed_header(header):
     header = header.copy()
-    for line in [
-        '##INFO=<ID=TruScore,Number=1,Type=Integer,'
-        'Description="Truvari score for similarity of match">',
-        '##INFO=<ID=PctSeqSimilarity,Number=1,Type=Float,'
-        'Description="Pct sequence similarity between this variant and its closest '
-        'match">',
-        '##INFO=<ID=PctSizeSimilarity,Number=1,Type=Float,'
-        'Description="Pct size similarity between this variant and its closest '
-        'match">',
-        '##INFO=<ID=PctRecOverlap,Number=1,Type=Float,'
-        'Description="Percent reciprocal overlap percent of the two calls\' '
-        'coordinates">',
-        '##INFO=<ID=StartDistance,Number=1,Type=Integer,'
-        'Description="Distance of the base call\'s end from comparison call\'s '
-        'start">',
-        '##INFO=<ID=EndDistance,Number=1,Type=Integer,'
-        'Description="Distance of the base call\'s end from comparison call\'s '
-        'end">',
-        '##INFO=<ID=SizeDiff,Number=1,Type=Float,'
-        'Description="Difference in size of base and comp calls">',
-        '##INFO=<ID=GTMatch,Number=1,Type=Integer,'
-        'Description="Base/Comparison genotypes AC difference">',
+    header.add_line(
         '##INFO=<ID=MatchId,Number=.,Type=String,'
         'Description="Tuple of base and comparison call ids which were matched">',
-        '##INFO=<ID=Multi,Number=0,Type=Flag,'
-        'Description="Call is false due to non-multimatching">',
-    ]:
-        header.add_line(line)
+    )
     return header
 
 
 def _annotate_removed_entry(entry, match, header):
     entry.translate(header)
-    for attr, key, transform in [
-        ('seqsim', 'PctSeqSimilarity', lambda x: round(x, 4)),
-        ('sizesim', 'PctSizeSimilarity', lambda x: round(x, 4)),
-        ('ovlpct', 'PctRecOverlap', lambda x: round(x, 4)),
-        ('sizediff', 'SizeDiff', lambda x: x),
-        ('st_dist', 'StartDistance', lambda x: x),
-        ('ed_dist', 'EndDistance', lambda x: x),
-        ('gt_match', 'GTMatch', lambda x: x),
-        ('score', 'TruScore', int),
-        ('matid', 'MatchId', lambda x: x),
-    ]:
-        value = getattr(match, attr)
-        if value is not None:
-            entry.info[key] = transform(value)
-    entry.info['Multi'] = match.multi
+    entry.info['MatchId'] = match.matid
 
 
 def collapse(  # noqa: PLR0913
