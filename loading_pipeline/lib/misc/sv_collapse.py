@@ -4,12 +4,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 from functools import cmp_to_key
 
-import edlib
 import pysam
 
 SUB_CHUNK_THRESHOLD = 100
 BND_DIST = 100
-MAX_ROLL_LENGTH = 500
 
 
 class SV(Enum):
@@ -49,48 +47,9 @@ def _sizesim(size_a, size_b):
     return min(size_a, size_b) / float(max(size_a, size_b))
 
 
-def _seqsim(allele1, allele2):
-    allele1 = allele1.upper()
-    allele2 = allele2.upper()
-    scr = edlib.align(allele1, allele2)
-    totlen = len(allele1) + len(allele2)
-    return (totlen - scr['editDistance']) / totlen
-
-
-def _roll_seqsim(a_seq, b_seq):
-    def smallest_rotation(s):
-        doubled = s + s
-        n = len(s)
-        return min(doubled[i : i + n] for i in range(n))
-
-    return _seqsim(smallest_rotation(a_seq), smallest_rotation(b_seq))
-
-
-def _unroll_seqsim(seq_a, seq_b, p):
-    f = p % len(seq_b)
-    unrolled_b = seq_b[-f:] + seq_b[:-f]
-    return _seqsim(seq_a, unrolled_b)
-
-
-def _best_seqsim(a_seq, b_seq, st_dist):
-    if len(a_seq) < MAX_ROLL_LENGTH and len(b_seq) < MAX_ROLL_LENGTH:
-        rssm = _roll_seqsim(a_seq, b_seq)
-    else:
-        rssm = 0
-    return max(
-        rssm,
-        _unroll_seqsim(a_seq, b_seq, st_dist),
-        _unroll_seqsim(a_seq, b_seq, -st_dist),
-        _unroll_seqsim(b_seq, a_seq, st_dist),
-        _unroll_seqsim(b_seq, a_seq, -st_dist),
-        _seqsim(a_seq, b_seq),
-    )
-
-
 @dataclass
 class TypeParams:
     refdist: int = 500
-    pctseq: float = 0.95
     pctsize: float = 0.95
     pctovl: float = 0.0
 
@@ -140,11 +99,6 @@ class VariantRecord:
             end += size // 2
         return start, end
 
-    def _distance(self, other):
-        astart, aend = self._boundaries()
-        bstart, bend = other._boundaries()
-        return astart - bstart, aend - bend
-
     def _is_bnd(self):
         return '[' in self._record.alts[0] or ']' in self._record.alts[0]
 
@@ -153,14 +107,6 @@ class VariantRecord:
 
     def _is_single_bnd(self):
         return '.' in (self.alts[0][0], self.alts[0][-1])
-
-    def _is_symbolic(self):
-        return self.alts[0][0] == '<'
-
-    def _is_resolved(self):
-        return (
-            not self._is_monrefstar() and not self._is_symbolic() and not self._is_bnd()
-        )
 
     def _filter_call(self):
         if self._svtype() not in self.params.type_params:
@@ -214,16 +160,6 @@ class VariantRecord:
         astart, aend = self._boundaries(ins_inflate)
         bstart, bend = other._boundaries(ins_inflate)
         return _reciprocal_overlap(astart, aend, bstart, bend)
-
-    def _seqsim(self, other):
-        if self.ref == other.ref and self.alts[0] == other.alts[0]:
-            return 1.0
-        a_seq = self.alts[0].upper()
-        b_seq = other.alts[0].upper()
-        st_dist, ed_dist = self._distance(other)
-        if st_dist == 0 or ed_dist == 0:
-            return _seqsim(a_seq, b_seq)
-        return _best_seqsim(a_seq, b_seq, st_dist)
 
     def _bnd_direction_strand(self):
         bnd = self.alts[0]
@@ -299,13 +235,6 @@ class VariantRecord:
         if self._sizesim(other) < type_params.pctsize:
             return ret
         if self._recovl(other) < type_params.pctovl:
-            return ret
-        if (
-            type_params.pctseq > 0
-            and self._is_resolved()
-            and other._is_resolved()
-            and self._seqsim(other) < type_params.pctseq
-        ):
             return ret
         ret.state = True
         return ret
