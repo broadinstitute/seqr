@@ -2,6 +2,9 @@
 
 ## dev
 
+## 12/6/26
+* Adds Strict-Transport-Security header to restrict all traffic to HTTPS
+
 ## 11/24/26
 * Adds AlphaGenome in silico score to clickhouse (REQUIRES DB MIGRATION)
   * Note that for users with Clickhouse already enabled, this migration will enqueue tasks in the loading pipeline.
