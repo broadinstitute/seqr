@@ -32,45 +32,47 @@ def _annotate(df, type_params, sizemin):
     )
 
 
-def _chunks(rec, max_refdist):
-    base = rec[~rec['filtered']]
-    new_chrom = base['#CHROM'].ne(base['#CHROM'].shift())
+def _split_large_groups(rows, keys, lo, hi, name):
+    large = rows.groupby(keys)[keys[0]].transform('size') >= SUB_CHUNK_THRESHOLD
+    rows = rows.assign(lo=lo.where(large, 0), hi=hi.where(large, 0)).sort_values(
+        [*keys, 'lo', 'hi'],
+        kind='stable',
+    )
+    by = [rows[key] for key in keys]
+    prev_hi = rows.groupby(by)['hi'].cummax().groupby(by).shift()
+    rows[name] = (rows['lo'] >= prev_hi).groupby(by).cumsum().where(large, 0)
+    return rows.drop(columns=['lo', 'hi'])
+
+
+def _groups(df, max_refdist):
+    rows = df[~df['filtered']]
+    new_chrom = rows['#CHROM'].ne(rows['#CHROM'].shift())
     chrom_run = new_chrom.cumsum()
-    prev_max_end = base.groupby(chrom_run)['end'].cummax().groupby(chrom_run).shift()
-    chunk_id = (new_chrom | (base['start'] > prev_max_end + max_refdist)).cumsum()
-    chunk_id = chunk_id.reindex(rec.index).ffill().bfill().fillna(1)
-    for _, chunk in rec.groupby(chunk_id, sort=False):
-        yield chunk[~chunk['filtered']], chunk[chunk['filtered']]
+    prev_end = rows.groupby(chrom_run)['end'].cummax().groupby(chrom_run).shift()
+    rows = rows.assign(
+        chunk=(new_chrom | (rows['start'] > prev_end + max_refdist)).cumsum(),
+    )
 
-
-def _merged_groups(chunk, lo, hi):
-    order = pd.DataFrame({'lo': lo, 'hi': hi}).sort_values(['lo', 'hi'], kind='stable')
-    group = (order['lo'] >= order['hi'].cummax().shift()).cumsum()
-    return [chunk.loc[idx.index] for _, idx in order.groupby(group, sort=False)]
-
-
-def _tree_size_chunker(chunks):
-    for base, filtered in chunks:
-        if len(base) < SUB_CHUNK_THRESHOLD:
-            yield base, filtered
-            continue
-        yield base.iloc[:0], filtered
-        signed_size = base['size'].where(base['SVTYPE'] != 'DEL', -base['size'])
-        diff = base['size'] * (1 - base['pctsize'])
-        for group in _merged_groups(base, signed_size - diff, signed_size + diff):
-            yield group, filtered.iloc[:0]
-
-
-def _tree_dist_chunker(chunks):
-    for base, filtered in chunks:
-        if len(base) < SUB_CHUNK_THRESHOLD:
-            yield base, filtered
-            continue
-        yield base.iloc[:0], filtered
-        lo = base['start'] - base['refdist']
-        hi = base['end'] + base['refdist']
-        for group in _merged_groups(base, lo, hi):
-            yield group, filtered.iloc[:0]
+    signed_size = rows['size'].where(rows['SVTYPE'] != 'DEL', -rows['size'])
+    diff = rows['size'] * (1 - rows['pctsize'])
+    rows = _split_large_groups(
+        rows,
+        ['chunk'],
+        signed_size - diff,
+        signed_size + diff,
+        'size_group',
+    )
+    rows = _split_large_groups(
+        rows,
+        ['chunk', 'size_group'],
+        rows['start'] - rows['refdist'],
+        rows['end'] + rows['refdist'],
+        'dist_group',
+    )
+    return [group for _, group in rows.groupby(
+        ['chunk', 'size_group', 'dist_group'],
+        sort=False,
+    )]
 
 
 def _genotype_masks(sec, samples):
@@ -130,7 +132,7 @@ def _bnd_fields(sec):
     return fields
 
 
-def _collapse_chunk(base, filtered, keep, gt, samples):
+def _collapse_group(df, base, keep, gt, samples, next_cluster_id):
     columns, ascending = SORT_ORDERS[keep]
     primary = base.sort_values(
         columns,
@@ -149,7 +151,6 @@ def _collapse_chunk(base, filtered, keep, gt, samples):
     bnd = _bnd_fields(sec[is_bnd]).reindex(sec.index)
     masks = _genotype_masks(sec, samples) if gt != 'off' else None
     available = pd.Series(True, index=sec.index)
-    clusters = []
     for s in linked:
         if not available.iat[s]:
             continue
@@ -221,10 +222,10 @@ def _collapse_chunk(base, filtered, keep, gt, samples):
                     matches.append(sec['label'].iat[check])
                 elif sizesim.iat[check] < b['pctsize']:
                     break
-        clusters.append((b['label'], matches))
-
-    clusters.extend((label, []) for label in filtered.index)
-    return clusters
+        if matches:
+            df.loc[[b['label'], *matches], 'cluster_id'] = next_cluster_id
+            next_cluster_id += 1
+    return next_cluster_id
 
 
 def collapse(df, *, type_params, sizemin=50, keep='first', gt='off'):
@@ -233,18 +234,13 @@ def collapse(df, *, type_params, sizemin=50, keep='first', gt='off'):
         for svtype, params in type_params.items()
     }
     max_refdist = max(params['refdist'] for params in type_params.values())
-    original_columns = df.columns
-    samples = original_columns[original_columns.get_loc('FORMAT') + 1 :]
+    samples = df.columns[df.columns.get_loc('FORMAT') + 1 :]
     _annotate(df, type_params, sizemin)
-    chunks = _tree_dist_chunker(_tree_size_chunker(_chunks(df, max_refdist)))
-    indices, cluster_ids = [], []
-    clusters = (
-        cluster
-        for base, filtered in chunks
-        for cluster in _collapse_chunk(base, filtered, keep, gt, samples)
+    df['cluster_id'] = None
+    next_cluster_id = 0
+    for group in _groups(df, max_refdist):
+        next_cluster_id = _collapse_group(df, group, keep, gt, samples, next_cluster_id)
+    df = df.drop(
+        columns=['start', 'end', 'size', *DEFAULT_TYPE_PARAMS, 'filtered'],
     )
-    for cluster_id, (label, matches) in enumerate(clusters):
-        indices.extend([label, *matches])
-        cluster_ids.extend([cluster_id] * (len(matches) + 1))
-    df.drop(columns=df.columns.difference(original_columns), inplace=True)
-    return df.loc[indices].assign(cluster_id=cluster_ids)
+    return df
