@@ -6,7 +6,6 @@ SIZEMIN = 50
 DEFAULT_REFDIST = 500
 DEFAULT_PCTSIZE = 0.95
 DEFAULT_PCTOVL = 0.0
-BND_MATE = r'[\[\]](?P<chrom>[^\[\]:]+):(?P<pos>\d+)[\[\]]'
 
 
 def _split_large_groups(rows, keys, lo, hi, name):
@@ -62,46 +61,24 @@ def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_)
 
 
 def _bnd_is_match(candidates, base_idx):
-    alt = candidates['ALT'].str.split(',').str[0]
-    mate = alt.str.extract(BND_MATE)
-    mate_chrom = mate['chrom']
-    mate_pos = pd.to_numeric(mate['pos'])
-    direction = pd.Series(None, index=candidates.index, dtype=object).case_when(
-        [
-            (alt.str.startswith('[') | alt.str.endswith('['), 'left'),
-            (alt.str.startswith(']') | alt.str.endswith(']'), 'right'),
-        ],
-    )
-    strand = pd.Series(None, index=candidates.index, dtype=object).case_when(
-        [
-            (~alt.str[0].isin(['[', ']']), 'direct'),
-            (~alt.str[-1].isin(['[', ']']), 'complement'),
-        ],
-    )
-    invalid = mate_chrom.isna() | direction.isna() | strand.isna()
-    if invalid.any():
-        msg = f'Invalid BND ALT format: {alt[invalid].iloc[0]}'
-        raise ValueError(msg)
     ci = candidates.reindex(columns=['CIPOS', 'CIEND']).astype('string')
     cipos = ci['CIPOS'].str.split(',').str[1].astype(float).abs().fillna(0)
     ciend = ci['CIEND'].str.split(',').str[1].astype(float).abs().fillna(0)
     pos_lo = candidates['POS'] - BND_DIST - cipos
     pos_hi = candidates['POS'] + BND_DIST + cipos
-    mate_lo = mate_pos - BND_DIST - ciend
-    mate_hi = mate_pos + BND_DIST + ciend
+    mate_lo = candidates['END'] - BND_DIST - ciend
+    mate_hi = candidates['END'] + BND_DIST + ciend
     return (
         candidates['#CHROM'].eq(candidates['#CHROM'].iat[base_idx])
         & (
             pos_lo.clip(lower=pos_lo.iat[base_idx])
             < pos_hi.clip(upper=pos_hi.iat[base_idx])
         )
-        & mate_chrom.eq(mate_chrom.iat[base_idx])
+        & candidates['CHR2'].eq(candidates['CHR2'].iat[base_idx])
         & (
             mate_lo.clip(lower=mate_lo.iat[base_idx])
             < mate_hi.clip(upper=mate_hi.iat[base_idx])
         )
-        & direction.eq(direction.iat[base_idx])
-        & strand.eq(strand.iat[base_idx])
     )
 
 

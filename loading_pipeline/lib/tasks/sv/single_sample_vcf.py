@@ -237,19 +237,11 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         junctions = breakends[breakends.index < mate['row']].assign(
             CHR2=mate['#CHROM'],
             END=mate['POS'],
+            CIEND=mate.get('CIPOS'),
         )
 
         if 'EVENT' not in junctions:
             junctions['EVENT'] = None
-        is_insertion = (
-            junctions['EVENT'].isna()
-            & (junctions['#CHROM'] == junctions['CHR2'])
-            & (
-                junctions['ALT'].str.startswith(']')
-                | junctions['ALT'].str.endswith('[')
-            )
-        )
-        junctions.loc[is_insertion, 'SVTYPE'] = 'INS'
 
         event_rows = cls._event_calls(junctions)
         is_resolved = junctions['EVENT'].isin(event_rows['EVENT'])
@@ -273,10 +265,12 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         inverted = events['ALT'].str.endswith(']')
         same_contig = events['#CHROM'] == events['CHR2']
         is_inversion = same_contig & inverted
+        cipos = events.get('CIPOS')
         events = events.assign(
             END2=other['END'],
             POS=events['POS'].where(~is_inversion, other['POS']),
             POS2=other['POS'].where(~is_inversion, events['POS']),
+            CIPOS=None if cipos is None else cipos.where(~is_inversion, other['CIPOS']),
         )
 
         is_inv = is_inversion & (events['POS'] <= events['END'])
