@@ -2,7 +2,7 @@ import pandas as pd
 
 SUB_CHUNK_THRESHOLD = 100
 BND_DIST = 100
-DEFAULT_TYPE_PARAMS = {'refdist': 500, 'pctsize': 0.95, 'pctovl': 0.0}
+SIZEMIN = 50
 BND_MATE = r'[\[\]](?P<chrom>[^\[\]:]+):(?P<pos>\d+)[\[\]]'
 SORT_ORDERS = {
     'first': (['POS', 'size', 'REF'], [True, False, False]),
@@ -10,7 +10,7 @@ SORT_ORDERS = {
 }
 
 
-def _annotate(df, type_params, sizemin):
+def _annotate(df):
     info = df.reindex(columns=['END', 'SVLEN']).astype('string')
     df['start'] = df['POS'] - 1
     end = pd.to_numeric(info['END'], errors='coerce')
@@ -19,21 +19,10 @@ def _annotate(df, type_params, sizemin):
     svlen = info['SVLEN'].dropna().str.split(',').str[0].astype(int).abs()
     df['size'] = svlen.reindex(df.index).fillna(df['end'] - df['start'])
     df['size'] = df['size'].mask(df['SVTYPE'] == 'BND', 0).astype(int)
-    for key in DEFAULT_TYPE_PARAMS:
-        df[key] = df['SVTYPE'].map({t: p[key] for t, p in type_params.items()})
-    alt = df['ALT'].str.split(',').str[0].mask(df['ALT'] == '.')
-    df['filtered'] = (
-        ~df['SVTYPE'].isin(list(type_params))
-        | alt.isna()
-        | alt.eq('*')
-        | alt.str[0].eq('.')
-        | alt.str[-1].eq('.')
-        | ((df['SVTYPE'] != 'BND') & (df['size'] < sizemin))
-    )
 
 
 def _split_large_groups(rows, keys, lo, hi, name):
-    large = rows.groupby(keys)[keys[0]].transform('size') >= SUB_CHUNK_THRESHOLD
+    large = rows.groupby(keys)['start'].transform('size') >= SUB_CHUNK_THRESHOLD
     rows = rows.assign(lo=lo.where(large, 0), hi=hi.where(large, 0)).sort_values(
         [*keys, 'lo', 'hi'],
         kind='stable',
@@ -44,17 +33,28 @@ def _split_large_groups(rows, keys, lo, hi, name):
     return rows.drop(columns=['lo', 'hi'])
 
 
-def _groups(df, max_refdist):
-    rows = df[~df['filtered']]
+def _clustered_rows(df, type_params):
+    # TODO if clustering is only run after symbolic ALT normalization, clean up alt checks
+    alt = df['ALT'].str.split(',').str[0].mask(df['ALT'] == '.')
+    return df[
+        df['SVTYPE'].isin(list(type_params))
+        & alt.notna()
+        & alt.ne('*')
+        & alt.str[0].ne('.')
+        & alt.str[-1].ne('.')
+        & ((df['SVTYPE'] == 'BND') | (df['size'] >= SIZEMIN))
+    ].groupby('SVTYPE', sort=False)
+
+
+def _groups(rows, refdist=500, pctsize=0.95, **_):
     new_chrom = rows['#CHROM'].ne(rows['#CHROM'].shift())
     chrom_run = new_chrom.cumsum()
     prev_end = rows.groupby(chrom_run)['end'].cummax().groupby(chrom_run).shift()
-    rows = rows.assign(
-        chunk=(new_chrom | (rows['start'] > prev_end + max_refdist)).cumsum(),
-    )
+    new_chunk = new_chrom | (rows['start'] > prev_end + refdist)
+    rows = rows.assign(chunk=new_chunk.cumsum())
 
     signed_size = rows['size'].where(rows['SVTYPE'] != 'DEL', -rows['size'])
-    diff = rows['size'] * (1 - rows['pctsize'])
+    diff = rows['size'] * (1 - pctsize)
     rows = _split_large_groups(
         rows,
         ['chunk'],
@@ -65,14 +65,12 @@ def _groups(df, max_refdist):
     rows = _split_large_groups(
         rows,
         ['chunk', 'size_group'],
-        rows['start'] - rows['refdist'],
-        rows['end'] + rows['refdist'],
+        rows['start'] - refdist,
+        rows['end'] + refdist,
         'dist_group',
     )
-    return [group for _, group in rows.groupby(
-        ['chunk', 'size_group', 'dist_group'],
-        sort=False,
-    )]
+    for _, group in rows.groupby(['chunk', 'size_group', 'dist_group'], sort=False):
+        yield group
 
 
 def _genotype_masks(sec, samples):
@@ -132,7 +130,17 @@ def _bnd_fields(sec):
     return fields
 
 
-def _collapse_group(df, base, keep, gt, samples, next_cluster_id):
+def _collapse_group(  # noqa: PLR0913
+    df,
+    base,
+    keep,
+    gt,
+    samples,
+    next_cluster_id,
+    refdist=500,
+    pctsize=0.95,
+    pctovl=0.0,
+):
     columns, ascending = SORT_ORDERS[keep]
     primary = base.sort_values(
         columns,
@@ -173,8 +181,7 @@ def _collapse_group(df, base, keep, gt, samples, next_cluster_id):
             mate_lo = bnd['mate_pos'] - BND_DIST - bnd['ciend']
             mate_hi = bnd['mate_pos'] + BND_DIST + bnd['ciend']
             is_match = (
-                is_bnd
-                & sec['#CHROM'].eq(b['#CHROM'])
+                sec['#CHROM'].eq(b['#CHROM'])
                 & (
                     pos_lo.clip(lower=pos_lo.iat[s])
                     < pos_hi.clip(upper=pos_hi.iat[s])
@@ -195,14 +202,12 @@ def _collapse_group(df, base, keep, gt, samples, next_cluster_id):
             )
             recovl = (overlap / longest).where(overlap > 0, 0)
             is_match = (
-                ~is_bnd
-                & sec['SVTYPE'].eq(b['SVTYPE'])
-                & (
-                    sec['start'].clip(lower=b['start'] - b['refdist'])
-                    < sec['end'].clip(upper=b['end'] + b['refdist'])
+                (
+                    sec['start'].clip(lower=b['start'] - refdist)
+                    < sec['end'].clip(upper=b['end'] + refdist)
                 )
-                & (sizesim >= b['pctsize'])
-                & (recovl >= b['pctovl'])
+                & (sizesim >= pctsize)
+                & (recovl >= pctovl)
             )
 
         cluster_mask = masks.iloc[s].copy() if masks is not None else None
@@ -220,7 +225,7 @@ def _collapse_group(df, base, keep, gt, samples, next_cluster_id):
                 if matched:
                     available.iat[check] = False
                     matches.append(sec['label'].iat[check])
-                elif sizesim.iat[check] < b['pctsize']:
+                elif sizesim.iat[check] < pctsize:
                     break
         if matches:
             df.loc[[b['label'], *matches], 'cluster_id'] = next_cluster_id
@@ -228,19 +233,21 @@ def _collapse_group(df, base, keep, gt, samples, next_cluster_id):
     return next_cluster_id
 
 
-def collapse(df, *, type_params, sizemin=50, keep='first', gt='off'):
-    type_params = {
-        svtype: {**DEFAULT_TYPE_PARAMS, **params}
-        for svtype, params in type_params.items()
-    }
-    max_refdist = max(params['refdist'] for params in type_params.values())
+def collapse(df, *, type_params, keep='first', gt='off'):
     samples = df.columns[df.columns.get_loc('FORMAT') + 1 :]
-    _annotate(df, type_params, sizemin)
+    _annotate(df)
     df['cluster_id'] = None
     next_cluster_id = 0
-    for group in _groups(df, max_refdist):
-        next_cluster_id = _collapse_group(df, group, keep, gt, samples, next_cluster_id)
-    df = df.drop(
-        columns=['start', 'end', 'size', *DEFAULT_TYPE_PARAMS, 'filtered'],
-    )
+    for svtype, rows in _clustered_rows(df, type_params):
+        for group in _groups(rows, **type_params[svtype]):
+            next_cluster_id = _collapse_group(
+                df,
+                group,
+                keep,
+                gt,
+                samples,
+                next_cluster_id,
+                **type_params[svtype],
+            )
+    df = df.drop(columns=['start', 'end', 'size'])
     return df
