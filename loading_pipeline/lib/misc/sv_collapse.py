@@ -1,29 +1,12 @@
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
-from enum import Enum
 from functools import cmp_to_key
 
-import pysam
+import pandas as pd
 
 SUB_CHUNK_THRESHOLD = 100
 BND_DIST = 100
-
-
-class SV(Enum):
-    DEL = 1
-    INS = 2
-    DUP = 3
-    INV = 4
-    BND = 6
-    UNK = 7
-
-
-def _get_svtype(svtype):
-    try:
-        return SV.__members__[svtype]
-    except KeyError:
-        return SV.UNK
+DEFAULT_TYPE_PARAMS = {'refdist': 500, 'pctsize': 0.95, 'pctovl': 0.0}
 
 
 def _overlaps(s1, e1, s2, e2):
@@ -47,319 +30,187 @@ def _sizesim(size_a, size_b):
     return min(size_a, size_b) / float(max(size_a, size_b))
 
 
-@dataclass
-class TypeParams:
-    refdist: int = 500
-    pctsize: float = 0.95
-    pctovl: float = 0.0
-
-
-@dataclass
-class CollapseParams:
-    type_params: dict
-    sizemin: int
-    gt: str
-    sorter: object
-
-
-class MatchResult:
-    def __init__(self, comp):
-        self.comp = comp
-        self.matid = None
-        self.state = False
-
-
-class VariantRecord:
-    def __init__(self, record, params):
-        self._record = record
-        self._varsize = None
-        self._vartype = None
-        self.end = record.stop
-        self.params = params
-
-    def __getattr__(self, name):
-        return getattr(self._record, name)
-
-    def _get_record(self):
-        return self._record
-
-    def _svtype(self):
-        svtype = self.info['SVTYPE']
-        return svtype[0] if isinstance(svtype, list | tuple) else svtype
-
-    def _type_params(self):
-        return self.params.type_params[self._svtype()]
-
-    def _boundaries(self, ins_inflate=False):
-        start = self.start
-        end = self.end
-        if ins_inflate and self._var_type() == SV.INS:
-            size = self._var_size()
-            start -= size // 2
-            end += size // 2
-        return start, end
-
-    def _is_bnd(self):
-        return '[' in self._record.alts[0] or ']' in self._record.alts[0]
-
-    def _is_monrefstar(self):
-        return not self.alts or self.alts[0] in (None, '*')
-
-    def _is_single_bnd(self):
-        return '.' in (self.alts[0][0], self.alts[0][-1])
-
-    def _filter_call(self):
-        if self._svtype() not in self.params.type_params:
-            return True
-        if self._is_monrefstar():
-            return True
-        return self._is_single_bnd()
-
-    def _filter_size(self):
-        return self._var_size() < self.params.sizemin
-
-    def _var_type(self):
-        if self._vartype is not None:
-            return self._vartype
-        try:
-            if self.alleles_variant_types[1] == 'BND':
-                self._vartype = SV.BND
-                return self._vartype
-        except (IndexError, AttributeError):
-            pass
-        self._vartype = _get_svtype(self._svtype())
-        return self._vartype
-
-    def _var_size(self):
-        if self._varsize is not None:
-            return self._varsize
-        if self._var_type() == SV.BND:
-            self._varsize = 0
-            return self._varsize
-        if 'SVLEN' in self.info:
-            size = self.info['SVLEN']
-            if isinstance(size, list | tuple):
-                size = size[0]
-            try:
-                size = abs(int(size))
-                self._varsize = size
-                return size
-            except ValueError:
-                pass
-        start, end = self._boundaries()
-        self._varsize = end - start
-        return self._varsize
-
-    def _same_type(self, other):
-        return self._svtype() == other._svtype()
-
-    def _sizesim(self, other):
-        return _sizesim(self._var_size(), other._var_size())
-
-    def _recovl(self, other, ins_inflate=True):
-        astart, aend = self._boundaries(ins_inflate)
-        bstart, bend = other._boundaries(ins_inflate)
-        return _reciprocal_overlap(astart, aend, bstart, bend)
-
-    def _bnd_direction_strand(self):
-        bnd = self.alts[0]
-        if bnd.startswith('[') or bnd.endswith('['):
-            direction = 'left'
-        elif bnd.startswith(']') or bnd.endswith(']'):
-            direction = 'right'
-        else:
-            msg = f'Invalid BND ALT format: {bnd}'
-            raise ValueError(msg)
-        if bnd[0] not in '[]':
-            strand = 'direct'
-        elif bnd[-1] not in '[]':
-            strand = 'complement'
-        else:
-            msg = f'Invalid BND ALT format: {bnd}'
-            raise ValueError(msg)
-        return direction, strand
-
-    def _bnd_position(self):
-        match = re.search(r'[\[\]]([^\[\]:]+):(\d+)[\[\]]', self.alts[0])
-        if not match:
-            msg = f'Invalid BND ALT format: {self.alts[0]}'
-            raise ValueError(msg)
-        return match.group(1), int(match.group(2))
-
-    def _bnd_match(self, other):
-        def bounds(entry, pos, key):
-            start = pos - BND_DIST
-            end = pos + BND_DIST
-            key = 'CI' + key
-            if key in entry.info:
-                start -= abs(entry.info[key][1])
-                end += abs(entry.info[key][1])
-            return start, end
-
-        ret = MatchResult(other)
-        if self.chrom != other.chrom:
-            return ret
-        if not _overlaps(
-            *bounds(self, self.pos, 'POS'),
-            *bounds(other, other.pos, 'POS'),
-        ):
-            return ret
-        b_pos2 = self._bnd_position()
-        c_pos2 = other._bnd_position()
-        if b_pos2[0] != c_pos2[0]:
-            return ret
-        if not _overlaps(
-            *bounds(self, b_pos2[1], 'END'),
-            *bounds(other, c_pos2[1], 'END'),
-        ):
-            return ret
-        if self._bnd_direction_strand() != other._bnd_direction_strand():
-            return ret
-        ret.state = True
-        return ret
-
-    def _var_match(self, other):
-        ret = MatchResult(other)
-        if not self._same_type(other):
-            return ret
-        type_params = self._type_params()
-        bstart, bend = self._boundaries()
-        cstart, cend = other._boundaries()
-        if not _overlaps(
-            bstart - type_params.refdist,
-            bend + type_params.refdist,
-            cstart,
-            cend,
-        ):
-            return ret
-        if self._sizesim(other) < type_params.pctsize:
-            return ret
-        if self._recovl(other) < type_params.pctovl:
-            return ret
-        ret.state = True
-        return ret
-
-    def _match(self, other):
-        if self._is_bnd():
-            return self._bnd_match(other)
-        return self._var_match(other)
-
-
-@dataclass
-class CollapsedCalls:
-    entry: VariantRecord
-    match_id: str
-    matches: list = field(default_factory=list)
-    genotype_mask: list = None
-
-    def _annotate_entry(self, header):
-        self.entry.translate(header)
-        self.entry.info['CollapseId'] = self.match_id
-
-    @staticmethod
-    def _make_genotype_mask(entry, gtmode):
-        if gtmode == 'off':
-            return None
-        return [1 in sample.allele_indices for sample in entry.samples.values()]
-
-    def _gt_conflict(self, other, which_gt):
-        if which_gt == 'off':
-            return False
-        o_mask = self._make_genotype_mask(other, which_gt)
-        if any(a and b for a, b in zip(self.genotype_mask, o_mask, strict=True)):
-            return True
-        self.genotype_mask = [
-            a or b for a, b in zip(self.genotype_mask, o_mask, strict=True)
-        ]
-        return False
-
-
-class DoublePrio:
-    SEC_ENTRY = 1
-    SEC_PRIM = 2
-
-    def __init__(self, elements):
-        self.primary = elements
-        self.secondary = sorted(
-            [(s._var_size(), s, idx) for idx, s in enumerate(self.primary)],
-            key=lambda x: x[0],
-        )
-        self.linked = [
-            s_idx
-            for _, s_idx in sorted(
-                (sec[2], s_idx) for s_idx, sec in enumerate(self.secondary)
-            )
-        ]
-        self.mask = [True] * len(self.primary)
-        self._next_idx = 0
-
-    def _get_next(self):
-        while self._next_idx < len(self.mask):
-            if self.mask[self._next_idx]:
-                i = self._next_idx
-                self.mask[i] = False
-                self._next_idx += 1
-                return i
-            self._next_idx += 1
+def _abs_int(value):
+    try:
+        return abs(int(value))
+    except ValueError:
         return None
 
-    def _get_matches(self, p_idx, dest_collapse, params):
-        s_idx = self.linked[p_idx]
-        base = self.primary[p_idx]
 
-        def check_and_add_match(check):
-            if not self.mask[self.secondary[check][self.SEC_PRIM]]:
-                return True
-            candidate = self.secondary[check][self.SEC_ENTRY]
-            mat = base._match(candidate)
-            mat.matid = dest_collapse.match_id
-            if mat.state and dest_collapse._gt_conflict(candidate, params.gt):
-                mat.state = False
-            if mat.state:
-                self.mask[self.secondary[check][self.SEC_PRIM]] = False
-                dest_collapse.matches.append(mat)
-            elif base._sizesim(candidate) < base._type_params().pctsize:
-                return False
-            return True
+def _ci_upper(value):
+    return None if pd.isna(value) else abs(int(str(value).split(',')[1]))
 
-        check = s_idx - 1
-        while check >= 0:
-            if not check_and_add_match(check):
-                break
-            check -= 1
-        check = s_idx + 1
-        while check < len(self.secondary):
-            if not check_and_add_match(check):
-                break
-            check += 1
+
+def _genotype_mask(fmt, sample_values):
+    gt_idx = fmt.split(':').index('GT')
+    return [
+        '1' in re.split(r'[/|]', value.split(':')[gt_idx]) for value in sample_values
+    ]
+
+
+def _records(df, type_params):
+    samples = list(df.columns[df.columns.get_loc('FORMAT') + 1 :])
+    records = []
+    for index, row in df.iterrows():
+        alt = None if row['ALT'] == '.' else row['ALT'].split(',')[0]
+        svtype = row['SVTYPE']
+        pos = int(row['POS'])
+        start = pos - 1
+        end = row.get('END')
+        end = int(end) if pd.notna(end) and int(end) >= pos else start + len(row['REF'])
+        is_bnd = alt is not None and ('[' in alt or ']' in alt)
+        var_type = 'BND' if is_bnd else svtype
+        if var_type == 'BND':
+            size = 0
+        else:
+            svlen = row.get('SVLEN')
+            size = None if pd.isna(svlen) else _abs_int(str(svlen).split(',')[0])
+            if size is None:
+                size = end - start
+        qual = row['QUAL']
+        records.append(
+            {
+                'index': index,
+                'chrom': row['#CHROM'],
+                'pos': pos,
+                'start': start,
+                'end': end,
+                'ref': row['REF'],
+                'alt': alt,
+                'qual': None if pd.isna(qual) or qual == '.' else float(qual),
+                'svtype': svtype,
+                'var_type': var_type,
+                'is_bnd': is_bnd,
+                'size': size,
+                'filtered': svtype not in type_params
+                or alt in (None, '*')
+                or '.' in (alt[0], alt[-1]),
+                **type_params.get(svtype, {}),
+                'cipos': _ci_upper(row.get('CIPOS')),
+                'ciend': _ci_upper(row.get('CIEND')),
+                'genotype_mask': _genotype_mask(
+                    row['FORMAT'],
+                    [row[sample] for sample in samples],
+                ),
+            },
+        )
+    return records
+
+
+def _boundaries(rec, ins_inflate=False):
+    start = rec['start']
+    end = rec['end']
+    if ins_inflate and rec['var_type'] == 'INS':
+        start -= rec['size'] // 2
+        end += rec['size'] // 2
+    return start, end
+
+
+def _bnd_direction_strand(rec):
+    bnd = rec['alt']
+    if bnd.startswith('[') or bnd.endswith('['):
+        direction = 'left'
+    elif bnd.startswith(']') or bnd.endswith(']'):
+        direction = 'right'
+    else:
+        msg = f'Invalid BND ALT format: {bnd}'
+        raise ValueError(msg)
+    if bnd[0] not in '[]':
+        strand = 'direct'
+    elif bnd[-1] not in '[]':
+        strand = 'complement'
+    else:
+        msg = f'Invalid BND ALT format: {bnd}'
+        raise ValueError(msg)
+    return direction, strand
+
+
+def _bnd_position(rec):
+    match = re.search(r'[\[\]]([^\[\]:]+):(\d+)[\[\]]', rec['alt'])
+    if not match:
+        msg = f'Invalid BND ALT format: {rec["alt"]}'
+        raise ValueError(msg)
+    return match.group(1), int(match.group(2))
+
+
+def _bnd_bounds(pos, ci):
+    start = pos - BND_DIST
+    end = pos + BND_DIST
+    if ci is not None:
+        start -= ci
+        end += ci
+    return start, end
+
+
+def _bnd_match(base, other):
+    if base['chrom'] != other['chrom']:
+        return False
+    if not _overlaps(
+        *_bnd_bounds(base['pos'], base['cipos']),
+        *_bnd_bounds(other['pos'], other['cipos']),
+    ):
+        return False
+    b_pos2 = _bnd_position(base)
+    c_pos2 = _bnd_position(other)
+    if b_pos2[0] != c_pos2[0]:
+        return False
+    if not _overlaps(
+        *_bnd_bounds(b_pos2[1], base['ciend']),
+        *_bnd_bounds(c_pos2[1], other['ciend']),
+    ):
+        return False
+    return _bnd_direction_strand(base) == _bnd_direction_strand(other)
+
+
+def _var_match(base, other):
+    if base['svtype'] != other['svtype']:
+        return False
+    bstart, bend = _boundaries(base)
+    cstart, cend = _boundaries(other)
+    if not _overlaps(
+        bstart - base['refdist'],
+        bend + base['refdist'],
+        cstart,
+        cend,
+    ):
+        return False
+    if _sizesim(base['size'], other['size']) < base['pctsize']:
+        return False
+    astart, aend = _boundaries(base, ins_inflate=True)
+    ostart, oend = _boundaries(other, ins_inflate=True)
+    return _reciprocal_overlap(astart, aend, ostart, oend) >= base['pctovl']
+
+
+def _match(base, other):
+    if base['is_bnd']:
+        return _bnd_match(base, other)
+    return _var_match(base, other)
 
 
 def _sort_length(b1, b2):
-    s1 = b1._var_size()
-    s2 = b2._var_size()
-    if s1 < s2:
+    if b1['size'] < b2['size']:
         return 1
-    if s1 > s2:
+    if b1['size'] > b2['size']:
         return -1
-    if b1.ref < b2.ref:
+    if b1['ref'] < b2['ref']:
         return 1
-    if b1.ref > b2.ref:
+    if b1['ref'] > b2['ref']:
         return -1
     return 0
 
 
 def _sort_first(b1, b2):
-    if b1.pos > b2.pos:
+    if b1['pos'] > b2['pos']:
         return 1
-    if b1.pos < b2.pos:
+    if b1['pos'] < b2['pos']:
         return -1
     return _sort_length(b1, b2)
 
 
 def _sort_maxqual(b1, b2):
-    if b1.qual < b2.qual:
+    if b1['qual'] < b2['qual']:
         return 1
-    if b1.qual > b2.qual:
+    if b1['qual'] > b2['qual']:
         return -1
     return _sort_first(b1, b2)
 
@@ -367,81 +218,96 @@ def _sort_maxqual(b1, b2):
 SORTS = {'first': cmp_to_key(_sort_first), 'maxqual': cmp_to_key(_sort_maxqual)}
 
 
-def _collapse_chunk(chunk, params):
-    chunk_dict, chunk_id = chunk
-    prio = DoublePrio(sorted(chunk_dict['base'], key=params.sorter))
-    call_id = -1
-    ret = []
-    while any(prio.mask):
-        call_id += 1
-        next_idx = prio._get_next()
-        m_collap = CollapsedCalls(prio.primary[next_idx], f'{chunk_id}.{call_id}')
-        m_collap.genotype_mask = m_collap._make_genotype_mask(m_collap.entry, params.gt)
-        prio._get_matches(next_idx, m_collap, params)
-        ret.append(m_collap)
+def _collapse_chunk(chunk, chunk_id, sorter, gt):
+    primary = sorted(chunk['base'], key=sorter)
+    secondary = sorted(
+        [(rec['size'], rec, idx) for idx, rec in enumerate(primary)],
+        key=lambda x: x[0],
+    )
+    linked = [
+        s_idx
+        for _, s_idx in sorted((sec[2], s_idx) for s_idx, sec in enumerate(secondary))
+    ]
+    mask = [True] * len(primary)
+    clusters = []
+    for next_idx, base in enumerate(primary):
+        if not mask[next_idx]:
+            continue
+        mask[next_idx] = False
+        match_id = f'{chunk_id}.{len(clusters)}'
+        matches = []
+        genotype_mask = None if gt == 'off' else base['genotype_mask']
 
-    ret.extend(CollapsedCalls(i, None) for i in chunk_dict['__filtered'])
-    ret.sort(key=cmp_to_key(lambda x, y: x.entry.pos - y.entry.pos))
-    return ret
+        def check_and_add_match(check, base=base, matches=matches):
+            nonlocal genotype_mask
+            _, candidate, primary_idx = secondary[check]
+            if not mask[primary_idx]:
+                return True
+            is_match = _match(base, candidate)
+            if is_match and gt != 'off':
+                if any(
+                    a and b
+                    for a, b in zip(
+                        genotype_mask,
+                        candidate['genotype_mask'],
+                        strict=True,
+                    )
+                ):
+                    is_match = False
+                else:
+                    genotype_mask = [
+                        a or b
+                        for a, b in zip(
+                            genotype_mask,
+                            candidate['genotype_mask'],
+                            strict=True,
+                        )
+                    ]
+            if is_match:
+                mask[primary_idx] = False
+                matches.append(candidate)
+            elif _sizesim(base['size'], candidate['size']) < base['pctsize']:
+                return False
+            return True
+
+        check = linked[next_idx] - 1
+        while check >= 0:
+            if not check_and_add_match(check):
+                break
+            check -= 1
+        check = linked[next_idx] + 1
+        while check < len(secondary):
+            if not check_and_add_match(check):
+                break
+            check += 1
+        clusters.append((base, match_id, matches))
+
+    clusters.extend((rec, None, []) for rec in chunk['__filtered'])
+    clusters.sort(key=cmp_to_key(lambda x, y: x[0]['pos'] - y[0]['pos']))
+    return clusters
 
 
-def _chunker(params, entries):
-    max_refdist = max(p.refdist for p in params.type_params.values())
+def _chunker(records, sizemin, max_refdist):
     cur_chrom = None
     cur_end = 0
     cur_chunk = defaultdict(list)
-    for entry in entries:
-        if entry._filter_call():
-            cur_chunk['__filtered'].append(entry)
-            continue
-        if not entry._is_bnd() and entry._filter_size():
-            cur_chunk['__filtered'].append(entry)
+    for rec in records:
+        if rec['filtered'] or (not rec['is_bnd'] and rec['size'] < sizemin):
+            cur_chunk['__filtered'].append(rec)
             continue
 
-        new_chrom = cur_chrom and entry.chrom != cur_chrom
-        new_chunk = cur_end and cur_end + max_refdist < entry.start
+        new_chrom = cur_chrom and rec['chrom'] != cur_chrom
+        new_chunk = cur_end and cur_end + max_refdist < rec['start']
         if new_chunk or new_chrom:
             yield cur_chunk
             cur_end = 0
             cur_chunk = defaultdict(list)
 
-        cur_chrom = entry.chrom
-        cur_end = max(entry.end, cur_end)
-        cur_chunk['base'].append(entry)
+        cur_chrom = rec['chrom']
+        cur_end = max(rec['end'], cur_end)
+        cur_chunk['base'].append(rec)
 
     yield cur_chunk
-
-
-class LinkedList:
-    def __init__(self, data=None):
-        self.head = None
-        self.tail = None
-        if data is not None:
-            self._append(data)
-
-    def _append(self, data):
-        new_node = [data, None]
-        if not self.head:
-            self.head = new_node
-            self.tail = new_node
-            return
-        self.tail[1] = new_node
-        self.tail = new_node
-
-    def _to_list(self):
-        cur_node = self.head
-        ret = []
-        while cur_node:
-            ret.append(cur_node[0])
-            cur_node = cur_node[1]
-        return ret
-
-    def _concatenate(self, other):
-        if not self.head:
-            return other
-        self.tail[1] = other.head
-        self.tail = other.tail
-        return self
 
 
 def _merge_intervals(intervals):
@@ -453,7 +319,7 @@ def _merge_intervals(intervals):
     for next_start, next_end, next_data in intervals[1:]:
         if next_start < current_end:
             current_end = max(current_end, next_end)
-            current_data._concatenate(next_data)
+            current_data.extend(next_data)
         else:
             merged.append((current_start, current_end, current_data))
             current_start, current_end, current_data = (
@@ -472,13 +338,13 @@ def _tree_size_chunker(chunks):
             continue
         yield {'__filtered': chunk['__filtered'], 'base': []}
         to_add = []
-        for entry in chunk['base']:
-            sz = entry._var_size()
-            diff = sz * (1 - entry._type_params().pctsize)
-            sz *= -1 if entry._var_type() == SV.DEL else 1
-            to_add.append((sz - diff, sz + diff, LinkedList(entry)))
+        for rec in chunk['base']:
+            sz = rec['size']
+            diff = sz * (1 - rec['pctsize'])
+            sz *= -1 if rec['var_type'] == 'DEL' else 1
+            to_add.append((sz - diff, sz + diff, [rec]))
         for intv in _merge_intervals(to_add):
-            yield {'base': intv[2]._to_list(), '__filtered': []}
+            yield {'base': intv[2], '__filtered': []}
 
 
 def _tree_dist_chunker(chunks):
@@ -490,62 +356,36 @@ def _tree_dist_chunker(chunks):
             continue
         yield {'__filtered': chunk['__filtered'], 'base': []}, chunk_count
         to_add = []
-        for entry in chunk['base']:
-            st, ed = entry._boundaries()
-            refdist = entry._type_params().refdist
-            to_add.append((st - refdist, ed + refdist, LinkedList(entry)))
+        for rec in chunk['base']:
+            st, ed = _boundaries(rec)
+            to_add.append((st - rec['refdist'], ed + rec['refdist'], [rec]))
         for intv in _merge_intervals(to_add):
             chunk_count += 1
-            yield {'base': intv[2]._to_list(), '__filtered': []}, chunk_count
+            yield {'base': intv[2], '__filtered': []}, chunk_count
 
 
-def _edit_header(header):
-    header = header.copy()
-    header.add_line(
-        '##INFO=<ID=CollapseId,Number=1,Type=String,'
-        'Description="Truvari uid to help tie output.vcf and output.collapsed.vcf '
-        'entries together">',
+def collapse(df, *, type_params, sizemin=50, keep='first', gt='off'):
+    type_params = {
+        svtype: {**DEFAULT_TYPE_PARAMS, **params}
+        for svtype, params in type_params.items()
+    }
+    max_refdist = max(params['refdist'] for params in type_params.values())
+    chunks = _tree_dist_chunker(
+        _tree_size_chunker(_chunker(_records(df, type_params), sizemin, max_refdist)),
     )
-    header.add_line(
-        '##INFO=<ID=MatchId,Number=.,Type=String,'
-        'Description="Tuple of base and comparison call ids which were matched">',
-    )
-    return header
-
-
-def _annotate_removed_entry(entry, match, header):
-    entry.translate(header)
-    entry.info['MatchId'] = match.matid
-
-
-def collapse(
-    input_vcf,
-    output_vcf,
-    *,
-    type_params,
-    sizemin=50,
-    keep='first',
-    gt='off',
-):
-    params = CollapseParams(
-        type_params=type_params,
-        sizemin=sizemin,
-        gt=gt,
-        sorter=SORTS[keep],
-    )
-    with pysam.VariantFile(input_vcf) as vcf_in:
-        header = _edit_header(vcf_in.header)
-        entries = (VariantRecord(record, params) for record in vcf_in)
-        chunks = _tree_dist_chunker(_tree_size_chunker(_chunker(params, entries)))
-        with pysam.VariantFile(output_vcf, 'w', header=header) as vcf_out:
-            for chunk in chunks:
-                for collap in _collapse_chunk(chunk, params):
-                    if not collap.matches:
-                        collap.entry.translate(header)
-                        vcf_out.write(collap.entry._get_record())
-                        continue
-                    collap._annotate_entry(header)
-                    vcf_out.write(collap.entry._get_record())
-                    for match in collap.matches:
-                        _annotate_removed_entry(match.comp, match, header)
-                        vcf_out.write(match.comp._get_record())
+    indices, collapse_ids, match_ids = [], [], []
+    for chunk, chunk_id in chunks:
+        for base, match_id, matches in _collapse_chunk(
+            chunk,
+            chunk_id,
+            SORTS[keep],
+            gt,
+        ):
+            indices.append(base['index'])
+            collapse_ids.append(match_id if matches else None)
+            match_ids.append(None)
+            for match in matches:
+                indices.append(match['index'])
+                collapse_ids.append(None)
+                match_ids.append(match_id)
+    return df.loc[indices].assign(CollapseId=collapse_ids, MatchId=match_ids)
