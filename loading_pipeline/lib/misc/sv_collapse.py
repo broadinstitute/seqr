@@ -207,7 +207,7 @@ def _collapse_group(  # noqa: PLR0913
     return next_cluster_id
 
 
-def collapse(df, *, type_params, keep='first', one_call_per_sample=False):
+def sv_collapse(df, *, type_params, keep='first', one_call_per_sample=False):
     df['END'] = df['END'].astype(int)
     df['SVLEN'] = df['SVLEN'].fillna(df['END'] - df['POS'] + 1).astype(int).abs()
     df['SVLEN'] = df['SVLEN'].mask(df['SVTYPE'] == 'BND', 0)
