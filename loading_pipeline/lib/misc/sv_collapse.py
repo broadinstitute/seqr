@@ -6,6 +6,7 @@ SIZEMIN = 50
 DEFAULT_REFDIST = 500
 DEFAULT_PCTSIZE = 0.95
 DEFAULT_PCTOVL = 0.0
+BREAKEND_TYPES = ('BND', 'CPX', 'CTX')
 
 
 def _split_large_groups(rows, keys, lo, hi, name):
@@ -29,16 +30,18 @@ def _clustered_rows(df, type_params):
         & alt.ne('*')
         & alt.str[0].ne('.')
         & alt.str[-1].ne('.')
-        & ((df['SVTYPE'] == 'BND') | (df['SVLEN'] >= SIZEMIN))
-    ].groupby('SVTYPE', sort=False)
+        & (df['SVLEN'].isna() | (df['SVLEN'] >= SIZEMIN))
+    ].sort_values('POS', kind='stable').groupby(
+        ['SVTYPE', 'CPX_TYPE', '#CHROM', 'CHR2'],
+        sort=False,
+        dropna=False,
+    )
 
 
 def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_):
-    new_chrom = rows['#CHROM'].ne(rows['#CHROM'].shift())
-    chrom_run = new_chrom.cumsum()
-    prev_end = rows.groupby(chrom_run)['END'].cummax().groupby(chrom_run).shift()
-    new_chunk = new_chrom | (rows['POS'] > prev_end + refdist + 1)
-    rows = rows.assign(chunk=new_chunk.cumsum())
+    end_field = 'POS' if svtype in BREAKEND_TYPES else 'END'
+    prev_end = rows[end_field].cummax().shift()
+    rows = rows.assign(chunk=(rows['POS'] > prev_end + refdist + 1).cumsum())
 
     signed_size = -rows['SVLEN'] if svtype == 'DEL' else rows['SVLEN']
     diff = rows['SVLEN'] * (1 - pctsize)
@@ -53,14 +56,20 @@ def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_)
         rows,
         ['chunk', 'size_group'],
         rows['POS'] - refdist,
-        rows['END'] + refdist + 1,
+        rows[end_field] + refdist + 1,
         'dist_group',
     )
     for _, group in rows.groupby(['chunk', 'size_group', 'dist_group'], sort=False):
         yield group
 
 
-def _bnd_is_match(candidates, base_idx):
+def _sizesim(candidates, base_idx):
+    base_size = max(candidates['SVLEN'].iat[base_idx], 1)
+    sizes = candidates['SVLEN'].clip(lower=1)
+    return sizes.clip(upper=base_size) / sizes.clip(lower=base_size)
+
+
+def _bnd_is_match(candidates, base_idx, svtype):
     ci = candidates.reindex(columns=['CIPOS', 'CIEND']).astype('string')
     cipos = ci['CIPOS'].str.split(',').str[1].astype(float).abs().fillna(0)
     ciend = ci['CIEND'].str.split(',').str[1].astype(float).abs().fillna(0)
@@ -68,7 +77,7 @@ def _bnd_is_match(candidates, base_idx):
     pos_hi = candidates['POS'] + BND_DIST + cipos
     mate_lo = candidates['END'] - BND_DIST - ciend
     mate_hi = candidates['END'] + BND_DIST + ciend
-    return (
+    is_match = (
         candidates['#CHROM'].eq(candidates['#CHROM'].iat[base_idx])
         & (
             pos_lo.clip(lower=pos_lo.iat[base_idx])
@@ -80,18 +89,20 @@ def _bnd_is_match(candidates, base_idx):
             < mate_hi.clip(upper=mate_hi.iat[base_idx])
         )
     )
+    if svtype != 'BND':
+        pos2 = candidates['POS2'].astype(int)
+        end2 = candidates['END2'].astype(int)
+        is_match &= ((pos2 - pos2.iat[base_idx]).abs() < 2 * BND_DIST) & (
+            (end2 - end2.iat[base_idx]).abs() < 2 * BND_DIST
+        )
+    return is_match
 
 
-def _is_match(candidates, base_idx, svtype, refdist, pctsize, pctovl):  # noqa: PLR0913
+def _is_match(candidates, base_idx, svtype, refdist, pctovl):
     base = candidates.iloc[base_idx]
     half_size = candidates['SVLEN'] // 2 if svtype == 'INS' else 0
     inflated_start = candidates['POS'] - half_size
     inflated_end = candidates['END'] + half_size + 1
-    base_size = max(base['SVLEN'], 1)
-    candidate_sizes = candidates['SVLEN'].clip(lower=1)
-    sizesim = candidate_sizes.clip(upper=base_size) / candidate_sizes.clip(
-        lower=base_size,
-    )
     overlap = inflated_end.clip(upper=inflated_end.iat[base_idx])
     overlap -= inflated_start.clip(lower=inflated_start.iat[base_idx])
     longest = (inflated_end - inflated_start).clip(
@@ -103,13 +114,12 @@ def _is_match(candidates, base_idx, svtype, refdist, pctsize, pctovl):  # noqa: 
             candidates['POS'].clip(lower=base['POS'] - refdist)
             < candidates['END'].clip(upper=base['END'] + refdist) + 1
         )
-        & (sizesim >= pctsize)
         & (recovl >= pctovl)
     )
-    return is_match, sizesim
+    return is_match
 
 
-def _collapse_group(  # noqa: PLR0913
+def _collapse_group(
     df,
     group,
     svtype,
@@ -143,18 +153,11 @@ def _collapse_group(  # noqa: PLR0913
             continue
         available.iat[base_idx] = False
         base = candidates.iloc[base_idx]
-        if svtype == 'BND':
-            is_match = _bnd_is_match(candidates, base_idx)
-            sizesim = None
+        if svtype in BREAKEND_TYPES:
+            is_match = _bnd_is_match(candidates, base_idx, svtype)
         else:
-            is_match, sizesim = _is_match(
-                candidates,
-                base_idx,
-                svtype,
-                refdist,
-                pctsize,
-                pctovl,
-            )
+            is_match = _is_match(candidates, base_idx, svtype, refdist, pctovl)
+        sizesim = _sizesim(candidates, base_idx)
 
         cluster_sample_ids = (
             {candidates['sample_id'].iat[base_idx]} if one_call_per_sample else None
@@ -167,6 +170,8 @@ def _collapse_group(  # noqa: PLR0913
             for check in checks:
                 if not available.iat[check]:
                     continue
+                if sizesim.iat[check] < pctsize:
+                    break
                 matched = is_match.iat[check]
                 if matched and one_call_per_sample:
                     if candidates['sample_id'].iat[check] in cluster_sample_ids:
@@ -176,8 +181,6 @@ def _collapse_group(  # noqa: PLR0913
                 if matched:
                     available.iat[check] = False
                     matches.append(candidates['label'].iat[check])
-                elif sizesim is not None and sizesim.iat[check] < pctsize:
-                    break
         if matches:
             df.loc[[base['label'], *matches], 'cluster_id'] = next_cluster_id
             next_cluster_id += 1
@@ -187,7 +190,17 @@ def _collapse_group(  # noqa: PLR0913
 def sv_collapse(df, *, type_params, keep='first', one_call_per_sample=False):
     df['END'] = df['END'].astype(int)
     df['SVLEN'] = df['SVLEN'].fillna(df['END'] - df['POS'] + 1).astype(int).abs()
-    df['SVLEN'] = df['SVLEN'].mask(df['SVTYPE'] == 'BND', 0)
+    df['SVLEN'] = df['SVLEN'].mask(df['SVTYPE'].isin(['BND', 'CTX']))
+    for column in ('CPX_TYPE', 'CHR2'):
+        if column not in df:
+            df[column] = None
+    cpx = df[df['SVTYPE'] == 'CPX']
+    if not cpx.empty:
+        df.loc[cpx.index, 'SVLEN'] = (cpx['POS'] - cpx['POS2'].astype(int)).where(
+            cpx['CPX_TYPE'].str.contains('__POS'),
+            (cpx['END2'].astype(int) - cpx['END']).abs(),
+        )
+
     if one_call_per_sample:
         samples = df.columns[df.columns.get_loc('FORMAT') + 1:]
         df['sample_id'] = df.apply(
@@ -201,7 +214,7 @@ def sv_collapse(df, *, type_params, keep='first', one_call_per_sample=False):
 
     df['cluster_id'] = None
     next_cluster_id = 0
-    for svtype, rows in _clustered_rows(df, type_params):
+    for (svtype, *_), rows in _clustered_rows(df, type_params):
         for group in _groups(rows, svtype, **type_params[svtype]):
             next_cluster_id = _collapse_group(
                 df,
