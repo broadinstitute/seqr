@@ -5,110 +5,36 @@ BND_DIST = 100
 DEFAULT_TYPE_PARAMS = {'refdist': 500, 'pctsize': 0.95, 'pctovl': 0.0}
 BND_MATE = r'[\[\]](?P<chrom>[^\[\]:]+):(?P<pos>\d+)[\[\]]'
 SORT_ORDERS = {
-    'first': (['pos', 'size', 'ref'], [True, False, False]),
-    'maxqual': (['qual', 'pos', 'size', 'ref'], [False, True, False, False]),
+    'first': (['POS', 'size', 'REF'], [True, False, False]),
+    'maxqual': (['QUAL', 'POS', 'size', 'REF'], [False, True, False, False]),
 }
 
 
 def _annotate(df, type_params, sizemin):
-    info = df.reindex(columns=['END', 'SVLEN', 'CIPOS', 'CIEND']).astype('string')
-    alt = df['ALT'].str.split(',').str[0].mask(df['ALT'] == '.')
-    svtype = df['SVTYPE']
-    pos = df['POS'].astype(int)
-    start = pos - 1
+    info = df.reindex(columns=['END', 'SVLEN']).astype('string')
+    df['start'] = df['POS'] - 1
     end = pd.to_numeric(info['END'], errors='coerce')
-    end = end.where(end >= pos, start + df['REF'].str.len()).astype(int)
-    is_bnd = alt.str.contains(r'[\[\]]', na=False)
-    var_type = svtype.mask(is_bnd, 'BND')
+    df['end'] = end.where(end >= df['POS'], df['start'] + df['REF'].str.len())
+    df['end'] = df['end'].astype(int)
     svlen = info['SVLEN'].dropna().str.split(',').str[0].astype(int).abs()
-    size = (
-        svlen.reindex(df.index)
-        .fillna(end - start)
-        .mask(var_type == 'BND', 0)
-        .astype(int)
-    )
-    half_size = (size // 2).where(var_type == 'INS', 0)
-    mate = alt.where(is_bnd).str.extract(BND_MATE)
-    joins_left = alt.str.startswith('[', na=False) | alt.str.endswith('[', na=False)
-    joins_right = alt.str.startswith(']', na=False) | alt.str.endswith(']', na=False)
-    direction = pd.Series(None, index=df.index, dtype=object).case_when(
-        [(joins_left, 'left'), (joins_right, 'right')],
-    )
-    strand = pd.Series(None, index=df.index, dtype=object).case_when(
-        [
-            (~alt.str[0].isin(['[', ']']), 'direct'),
-            (~alt.str[-1].isin(['[', ']']), 'complement'),
-        ],
-    )
-    invalid_bnd = is_bnd & (mate['chrom'].isna() | direction.isna() | strand.isna())
-    if invalid_bnd.any():
-        msg = f'Invalid BND ALT format: {alt[invalid_bnd].iloc[0]}'
-        raise ValueError(msg)
-
-    format_keys = df['FORMAT'].str.split(':')
-    if not format_keys.map(lambda keys: 'GT' in keys).all():
-        msg = 'FORMAT is missing GT'
-        raise ValueError(msg)
-    genotype_masks = pd.DataFrame(
-        {
-            sample: pd.Series(
-                [
-                    dict(zip(keys, values, strict=False))
-                    for keys, values in zip(
-                        format_keys,
-                        df[sample].str.split(':'),
-                        strict=True,
-                    )
-                ],
-                index=df.index,
-            )
-            .str.get('GT')
-            .str.contains(r'(?:^|[/|])1(?:$|[/|])', na=False)
-            for sample in df.columns[df.columns.get_loc('FORMAT') + 1 :]
-        },
-        index=df.index,
-    )
-    filtered = (
-        ~svtype.isin(list(type_params))
+    df['size'] = svlen.reindex(df.index).fillna(df['end'] - df['start'])
+    df['size'] = df['size'].mask(df['SVTYPE'] == 'BND', 0).astype(int)
+    for key in DEFAULT_TYPE_PARAMS:
+        df[key] = df['SVTYPE'].map({t: p[key] for t, p in type_params.items()})
+    alt = df['ALT'].str.split(',').str[0].mask(df['ALT'] == '.')
+    df['filtered'] = (
+        ~df['SVTYPE'].isin(list(type_params))
         | alt.isna()
         | alt.eq('*')
         | alt.str[0].eq('.')
         | alt.str[-1].eq('.')
-        | (~is_bnd & (size < sizemin))
+        | ((df['SVTYPE'] != 'BND') & (df['size'] < sizemin))
     )
-    return pd.DataFrame(
-        {
-            'chrom': df['#CHROM'],
-            'pos': pos,
-            'start': start,
-            'end': end,
-            'inflated_start': start - half_size,
-            'inflated_end': end + half_size,
-            'ref': df['REF'],
-            'qual': pd.to_numeric(df['QUAL'], errors='coerce'),
-            'svtype': svtype,
-            'var_type': var_type,
-            'is_bnd': is_bnd,
-            'size': size,
-            'filtered': filtered,
-            **{
-                key: svtype.map({t: p[key] for t, p in type_params.items()})
-                for key in DEFAULT_TYPE_PARAMS
-            },
-            'cipos': info['CIPOS'].str.split(',').str[1].astype(float).abs().fillna(0),
-            'ciend': info['CIEND'].str.split(',').str[1].astype(float).abs().fillna(0),
-            'mate_chrom': mate['chrom'],
-            'mate_pos': pd.to_numeric(mate['pos']),
-            'direction': direction,
-            'strand': strand,
-        },
-        index=df.index,
-    ), genotype_masks
 
 
 def _chunks(rec, max_refdist):
     base = rec[~rec['filtered']]
-    new_chrom = base['chrom'].ne(base['chrom'].shift())
+    new_chrom = base['#CHROM'].ne(base['#CHROM'].shift())
     chrom_run = new_chrom.cumsum()
     prev_max_end = base.groupby(chrom_run)['end'].cummax().groupby(chrom_run).shift()
     chunk_id = (new_chrom | (base['start'] > prev_max_end + max_refdist)).cumsum()
@@ -129,7 +55,7 @@ def _tree_size_chunker(chunks):
             yield base, filtered
             continue
         yield base.iloc[:0], filtered
-        signed_size = base['size'].where(base['var_type'] != 'DEL', -base['size'])
+        signed_size = base['size'].where(base['SVTYPE'] != 'DEL', -base['size'])
         diff = base['size'] * (1 - base['pctsize'])
         for group in _merged_groups(base, signed_size - diff, signed_size + diff):
             yield group, filtered.iloc[:0]
@@ -147,12 +73,81 @@ def _tree_dist_chunker(chunks):
             yield group, filtered.iloc[:0]
 
 
-def _collapse_chunk(base, filtered, keep, gt, genotype_masks):
+def _genotype_masks(sec, samples):
+    format_keys = sec['FORMAT'].str.split(':')
+    if not format_keys.map(lambda keys: 'GT' in keys).all():
+        msg = 'FORMAT is missing GT'
+        raise ValueError(msg)
+    return pd.DataFrame(
+        {
+            sample: pd.Series(
+                [
+                    dict(zip(keys, values, strict=False))
+                    for keys, values in zip(
+                        format_keys,
+                        sec[sample].str.split(':'),
+                        strict=True,
+                    )
+                ],
+                index=sec.index,
+            )
+            .str.get('GT')
+            .str.contains(r'(?:^|[/|])1(?:$|[/|])', na=False)
+            for sample in samples
+        },
+        index=sec.index,
+    )
+
+
+def _bnd_fields(sec):
+    alt = sec['ALT'].str.split(',').str[0]
+    mate = alt.str.extract(BND_MATE)
+    ci = sec.reindex(columns=['CIPOS', 'CIEND']).astype('string')
+    fields = pd.DataFrame(
+        {
+            'mate_chrom': mate['chrom'],
+            'mate_pos': pd.to_numeric(mate['pos']),
+            'direction': pd.Series(None, index=sec.index, dtype=object).case_when(
+                [
+                    (alt.str.startswith('[') | alt.str.endswith('['), 'left'),
+                    (alt.str.startswith(']') | alt.str.endswith(']'), 'right'),
+                ],
+            ),
+            'strand': pd.Series(None, index=sec.index, dtype=object).case_when(
+                [
+                    (~alt.str[0].isin(['[', ']']), 'direct'),
+                    (~alt.str[-1].isin(['[', ']']), 'complement'),
+                ],
+            ),
+            'cipos': ci['CIPOS'].str.split(',').str[1].astype(float).abs().fillna(0),
+            'ciend': ci['CIEND'].str.split(',').str[1].astype(float).abs().fillna(0),
+        },
+    )
+    invalid = fields[['mate_chrom', 'direction', 'strand']].isna().any(axis=1)
+    if invalid.any():
+        msg = f'Invalid BND ALT format: {alt[invalid].iloc[0]}'
+        raise ValueError(msg)
+    return fields
+
+
+def _collapse_chunk(base, filtered, keep, gt, samples):
     columns, ascending = SORT_ORDERS[keep]
-    primary = base.sort_values(columns, ascending=ascending, kind='stable')
+    primary = base.sort_values(
+        columns,
+        ascending=ascending,
+        kind='stable',
+        key=lambda col: (
+            pd.to_numeric(col, errors='coerce') if col.name == 'QUAL' else col
+        ),
+    )
     sec = primary.sort_values('size', kind='stable').reset_index(names='label')
     linked = pd.Series(sec.index, index=sec['label'])[primary.index]
-    masks = genotype_masks.loc[sec['label']].reset_index(drop=True)
+    is_bnd = sec['SVTYPE'] == 'BND'
+    half_size = (sec['size'] // 2).where(sec['SVTYPE'] == 'INS', 0)
+    inflated_start = sec['start'] - half_size
+    inflated_end = sec['end'] + half_size
+    bnd = _bnd_fields(sec[is_bnd]).reindex(sec.index)
+    masks = _genotype_masks(sec, samples) if gt != 'off' else None
     available = pd.Series(True, index=sec.index)
     clusters = []
     for s in linked:
@@ -171,37 +166,36 @@ def _collapse_chunk(base, filtered, keep, gt, genotype_masks):
             },
         )
         sizesim = sizes.min(axis=1) / sizes.max(axis=1)
-        if b['is_bnd']:
-            pos_lo = sec['pos'] - BND_DIST - sec['cipos']
-            pos_hi = sec['pos'] + BND_DIST + sec['cipos']
-            mate_lo = sec['mate_pos'] - BND_DIST - sec['ciend']
-            mate_hi = sec['mate_pos'] + BND_DIST + sec['ciend']
+        if is_bnd.iat[s]:
+            pos_lo = sec['POS'] - BND_DIST - bnd['cipos']
+            pos_hi = sec['POS'] + BND_DIST + bnd['cipos']
+            mate_lo = bnd['mate_pos'] - BND_DIST - bnd['ciend']
+            mate_hi = bnd['mate_pos'] + BND_DIST + bnd['ciend']
             is_match = (
-                sec['is_bnd']
-                & sec['chrom'].eq(b['chrom'])
+                is_bnd
+                & sec['#CHROM'].eq(b['#CHROM'])
                 & (
                     pos_lo.clip(lower=pos_lo.iat[s])
                     < pos_hi.clip(upper=pos_hi.iat[s])
                 )
-                & sec['mate_chrom'].eq(b['mate_chrom'])
+                & bnd['mate_chrom'].eq(bnd['mate_chrom'].iat[s])
                 & (
                     mate_lo.clip(lower=mate_lo.iat[s])
                     < mate_hi.clip(upper=mate_hi.iat[s])
                 )
-                & sec['direction'].eq(b['direction'])
-                & sec['strand'].eq(b['strand'])
+                & bnd['direction'].eq(bnd['direction'].iat[s])
+                & bnd['strand'].eq(bnd['strand'].iat[s])
             )
         else:
-            overlap = sec['inflated_end'].clip(upper=b['inflated_end']) - sec[
-                'inflated_start'
-            ].clip(lower=b['inflated_start'])
-            longest = (sec['inflated_end'] - sec['inflated_start']).clip(
-                lower=b['inflated_end'] - b['inflated_start'],
+            overlap = inflated_end.clip(upper=inflated_end.iat[s])
+            overlap -= inflated_start.clip(lower=inflated_start.iat[s])
+            longest = (inflated_end - inflated_start).clip(
+                lower=inflated_end.iat[s] - inflated_start.iat[s],
             )
             recovl = (overlap / longest).where(overlap > 0, 0)
             is_match = (
-                ~sec['is_bnd']
-                & sec['svtype'].eq(b['svtype'])
+                ~is_bnd
+                & sec['SVTYPE'].eq(b['SVTYPE'])
                 & (
                     sec['start'].clip(lower=b['start'] - b['refdist'])
                     < sec['end'].clip(upper=b['end'] + b['refdist'])
@@ -210,7 +204,7 @@ def _collapse_chunk(base, filtered, keep, gt, genotype_masks):
                 & (recovl >= b['pctovl'])
             )
 
-        cluster_mask = masks.iloc[s].copy()
+        cluster_mask = masks.iloc[s].copy() if masks is not None else None
         matches = []
         for checks in (range(s - 1, -1, -1), range(s + 1, len(sec))):
             for check in checks:
@@ -239,18 +233,18 @@ def collapse(df, *, type_params, sizemin=50, keep='first', gt='off'):
         for svtype, params in type_params.items()
     }
     max_refdist = max(params['refdist'] for params in type_params.values())
-    rec, genotype_masks = _annotate(df, type_params, sizemin)
-    chunks = _tree_dist_chunker(_tree_size_chunker(_chunks(rec, max_refdist)))
+    original_columns = df.columns
+    samples = original_columns[original_columns.get_loc('FORMAT') + 1 :]
+    _annotate(df, type_params, sizemin)
+    chunks = _tree_dist_chunker(_tree_size_chunker(_chunks(df, max_refdist)))
     indices, cluster_ids = [], []
-    for base, filtered in chunks:
-        for label, matches in _collapse_chunk(
-            base,
-            filtered,
-            keep,
-            gt,
-            genotype_masks,
-        ):
-            cluster_id = df.at[label, 'ID']
-            indices.extend([label, *matches])
-            cluster_ids.extend([cluster_id] * (len(matches) + 1))
+    clusters = (
+        cluster
+        for base, filtered in chunks
+        for cluster in _collapse_chunk(base, filtered, keep, gt, samples)
+    )
+    for cluster_id, (label, matches) in enumerate(clusters):
+        indices.extend([label, *matches])
+        cluster_ids.extend([cluster_id] * (len(matches) + 1))
+    df.drop(columns=df.columns.difference(original_columns), inplace=True)
     return df.loc[indices].assign(cluster_id=cluster_ids)
