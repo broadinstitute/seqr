@@ -136,21 +136,18 @@ def _tree_size_chunker(chunks):
 
 
 def _tree_dist_chunker(chunks):
-    chunk_count = 0
     for base, filtered in chunks:
         if len(base) < SUB_CHUNK_THRESHOLD:
-            chunk_count += 1
-            yield base, filtered, chunk_count
+            yield base, filtered
             continue
-        yield base.iloc[:0], filtered, chunk_count
+        yield base.iloc[:0], filtered
         lo = base['start'] - base['refdist']
         hi = base['end'] + base['refdist']
         for group in _merged_groups(base, lo, hi):
-            chunk_count += 1
-            yield group, filtered.iloc[:0], chunk_count
+            yield group, filtered.iloc[:0]
 
 
-def _collapse_chunk(base, filtered, chunk_id, keep, gt, genotype_masks):
+def _collapse_chunk(base, filtered, keep, gt, genotype_masks):
     columns, ascending = SORT_ORDERS[keep]
     primary = base.sort_values(columns, ascending=ascending, kind='stable')
     sec = primary.sort_values('size', kind='stable').reset_index(names='label')
@@ -230,14 +227,10 @@ def _collapse_chunk(base, filtered, chunk_id, keep, gt, genotype_masks):
                     matches.append(sec['label'].iat[check])
                 elif sizesim.iat[check] < b['pctsize']:
                     break
-        match_id = f'{chunk_id}.{len(clusters)}'
-        clusters.append((b['label'], b['pos'], match_id, matches))
+        clusters.append((b['label'], matches))
 
-    clusters.extend(
-        (label, pos, None, [])
-        for label, pos in zip(filtered.index, filtered['pos'], strict=True)
-    )
-    return sorted(clusters, key=lambda cluster: cluster[1])
+    clusters.extend((label, []) for label in filtered.index)
+    return clusters
 
 
 def collapse(df, *, type_params, sizemin=50, keep='first', gt='off'):
@@ -248,21 +241,16 @@ def collapse(df, *, type_params, sizemin=50, keep='first', gt='off'):
     max_refdist = max(params['refdist'] for params in type_params.values())
     rec, genotype_masks = _annotate(df, type_params, sizemin)
     chunks = _tree_dist_chunker(_tree_size_chunker(_chunks(rec, max_refdist)))
-    indices, collapse_ids, match_ids = [], [], []
-    for base, filtered, chunk_id in chunks:
-        for label, _, match_id, matches in _collapse_chunk(
+    indices, cluster_ids = [], []
+    for base, filtered in chunks:
+        for label, matches in _collapse_chunk(
             base,
             filtered,
-            chunk_id,
             keep,
             gt,
             genotype_masks,
         ):
-            indices.append(label)
-            collapse_ids.append(match_id if matches else None)
-            match_ids.append(None)
-            for match in matches:
-                indices.append(match)
-                collapse_ids.append(None)
-                match_ids.append(match_id)
-    return df.loc[indices].assign(CollapseId=collapse_ids, MatchId=match_ids)
+            cluster_id = df.at[label, 'ID']
+            indices.extend([label, *matches])
+            cluster_ids.extend([cluster_id] * (len(matches) + 1))
+    return df.loc[indices].assign(cluster_id=cluster_ids)
