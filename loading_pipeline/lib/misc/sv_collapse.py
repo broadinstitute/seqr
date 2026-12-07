@@ -10,18 +10,16 @@ BND_MATE = r'[\[\]](?P<chrom>[^\[\]:]+):(?P<pos>\d+)[\[\]]'
 
 
 def _annotate(df):
-    info = df.reindex(columns=['END', 'SVLEN']).astype('string')
-    df['start'] = df['POS'] - 1
-    end = pd.to_numeric(info['END'], errors='coerce')
-    df['end'] = end.where(end >= df['POS'], df['start'] + df['REF'].str.len())
+    end = pd.to_numeric(df['END'], errors='coerce')
+    df['end'] = (end + 1).where(end >= df['POS'], df['POS'] + df['REF'].str.len())
     df['end'] = df['end'].astype(int)
-    svlen = info['SVLEN'].dropna().str.split(',').str[0].astype(int).abs()
-    df['size'] = svlen.reindex(df.index).fillna(df['end'] - df['start'])
+    svlen = df['SVLEN'].dropna().str.split(',').str[0].astype(int).abs()
+    df['size'] = svlen.reindex(df.index).fillna(df['end'] - df['POS'])
     df['size'] = df['size'].mask(df['SVTYPE'] == 'BND', 0).astype(int)
 
 
 def _split_large_groups(rows, keys, lo, hi, name):
-    large = rows.groupby(keys)['start'].transform('size') >= SUB_CHUNK_THRESHOLD
+    large = rows.groupby(keys)['POS'].transform('size') >= SUB_CHUNK_THRESHOLD
     rows = rows.assign(lo=lo.where(large, 0), hi=hi.where(large, 0)).sort_values(
         [*keys, 'lo', 'hi'],
         kind='stable',
@@ -49,7 +47,7 @@ def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_)
     new_chrom = rows['#CHROM'].ne(rows['#CHROM'].shift())
     chrom_run = new_chrom.cumsum()
     prev_end = rows.groupby(chrom_run)['end'].cummax().groupby(chrom_run).shift()
-    new_chunk = new_chrom | (rows['start'] > prev_end + refdist)
+    new_chunk = new_chrom | (rows['POS'] > prev_end + refdist)
     rows = rows.assign(chunk=new_chunk.cumsum())
 
     signed_size = -rows['size'] if svtype == 'DEL' else rows['size']
@@ -64,7 +62,7 @@ def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_)
     rows = _split_large_groups(
         rows,
         ['chunk', 'size_group'],
-        rows['start'] - refdist,
+        rows['POS'] - refdist,
         rows['end'] + refdist,
         'dist_group',
     )
@@ -145,7 +143,7 @@ def _bnd_is_match(candidates, base_idx):
 def _is_match(candidates, base_idx, svtype, refdist, pctsize, pctovl):  # noqa: PLR0913
     base = candidates.iloc[base_idx]
     half_size = candidates['size'] // 2 if svtype == 'INS' else 0
-    inflated_start = candidates['start'] - half_size
+    inflated_start = candidates['POS'] - half_size
     inflated_end = candidates['end'] + half_size
     base_size = max(base['size'], 1)
     candidate_sizes = candidates['size'].clip(lower=1)
@@ -160,7 +158,7 @@ def _is_match(candidates, base_idx, svtype, refdist, pctsize, pctovl):  # noqa: 
     recovl = (overlap / longest).where(overlap > 0, 0)
     is_match = (
         (
-            candidates['start'].clip(lower=base['start'] - refdist)
+            candidates['POS'].clip(lower=base['POS'] - refdist)
             < candidates['end'].clip(upper=base['end'] + refdist)
         )
         & (sizesim >= pctsize)
@@ -261,5 +259,5 @@ def collapse(df, *, type_params, keep='first', gt='off'):
                 next_cluster_id,
                 **type_params[svtype],
             )
-    df = df.drop(columns=['start', 'end', 'size'])
+    df = df.drop(columns=['end', 'size'])
     return df
