@@ -21,23 +21,6 @@ def _split_large_groups(rows, keys, lo, hi, name):
     return rows.drop(columns=['lo', 'hi'])
 
 
-def _clustered_rows(df, type_params):
-    # TODO if clustering only run after symbolic ALT norm, clean up
-    alt = df['ALT'].str.split(',').str[0].mask(df['ALT'] == '.')
-    return df[
-        df['SVTYPE'].isin(list(type_params))
-        & alt.notna()
-        & alt.ne('*')
-        & alt.str[0].ne('.')
-        & alt.str[-1].ne('.')
-        & (df['SVLEN'].isna() | (df['SVLEN'] >= SIZEMIN))
-    ].sort_values('POS', kind='stable').groupby(
-        ['SVTYPE', 'CPX_TYPE', '#CHROM', 'CHR2'],
-        sort=False,
-        dropna=False,
-    )
-
-
 def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_):
     end_field = 'POS' if svtype in BREAKEND_TYPES else 'END'
     prev_end = rows[end_field].cummax().shift()
@@ -203,7 +186,15 @@ def sv_collapse(df, *, type_params, keep='first', samples=None):
 
     df['cluster_id'] = None
     next_cluster_id = 0
-    for (svtype, *_), rows in _clustered_rows(df, type_params):
+    to_cluster = df[
+        df['SVTYPE'].isin(list(type_params))
+        & (df['SVLEN'].isna() | (df['SVLEN'] >= SIZEMIN))
+    ].sort_values('POS', kind='stable')
+    for (svtype, *_), rows in to_cluster.groupby(
+        ['SVTYPE', 'CPX_TYPE', '#CHROM', 'CHR2'],
+        sort=False,
+        dropna=False,
+    ):
         for group in _groups(rows, svtype, **type_params[svtype]):
             next_cluster_id = _collapse_group(
                 df,
