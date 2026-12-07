@@ -58,7 +58,7 @@ def _bnd_within_window(positions, ci, base_idx):
     return lo.clip(lower=lo.iat[base_idx]) < hi.clip(upper=hi.iat[base_idx])
 
 
-def _bnd_is_match(candidates, base_idx):
+def _bnd_match_and_score(candidates, base_idx):
     ci = candidates.reindex(columns=['CIPOS', 'CIEND']).astype('string')
     cipos = ci['CIPOS'].str.split(',').str[1].astype(float).abs().fillna(0)
     ciend = ci['CIEND'].str.split(',').str[1].astype(float).abs().fillna(0)
@@ -67,10 +67,15 @@ def _bnd_is_match(candidates, base_idx):
     if candidates['POS2'].notna().any():
         is_match &= _bnd_within_window(candidates['POS2'].astype(int), 0, base_idx)
         is_match &= _bnd_within_window(candidates['END2'].astype(int), 0, base_idx)
-    return is_match
+
+    distance = (candidates['POS'] - candidates['POS'].iat[base_idx]).abs()
+    distance += (candidates['END'] - candidates['END'].iat[base_idx]).abs()
+    score = (1 - distance / (4 * BND_DIST)).clip(lower=0)
+
+    return is_match, score
 
 
-def _is_match(candidates, base_idx, svtype, refdist, pctovl):
+def _match_and_score(candidates, base_idx, svtype, sizesim, refdist, pctovl):
     base = candidates.iloc[base_idx]
     half_size = candidates['SVLEN'] // 2 if svtype == 'INS' else 0
     inflated_start = candidates['POS'] - half_size
@@ -88,7 +93,7 @@ def _is_match(candidates, base_idx, svtype, refdist, pctovl):
         )
         & (recovl >= pctovl)
     )
-    return is_match
+    return is_match, sizesim + recovl
 
 
 def _collapse_group(
@@ -123,17 +128,20 @@ def _collapse_group(
     for base_idx in base_order.index:
         if not available.iat[base_idx]:
             continue
-        available.iat[base_idx] = False
         base = candidates.iloc[base_idx]
-        if svtype in BREAKEND_TYPES:
-            is_match = _bnd_is_match(candidates, base_idx)
-        else:
-            is_match = _is_match(candidates, base_idx, svtype, refdist, pctovl)
         sizesim = _sizesim(candidates, base_idx)
+        if svtype in BREAKEND_TYPES:
+            is_match, score = _bnd_match_and_score(candidates, base_idx)
+        else:
+            is_match, score = _match_and_score(
+                candidates,
+                base_idx,
+                svtype,
+                sizesim,
+                refdist,
+                pctovl,
+            )
 
-        cluster_sample_ids = (
-            {candidates['sample_id'].iat[base_idx]} if one_call_per_sample else None
-        )
         matches = []
         for checks in (
             range(base_idx - 1, -1, -1),
@@ -144,17 +152,27 @@ def _collapse_group(
                     continue
                 if sizesim.iat[check] < pctsize:
                     break
-                matched = is_match.iat[check]
-                if matched and one_call_per_sample:
-                    if candidates['sample_id'].iat[check] in cluster_sample_ids:
-                        matched = False
-                    else:
-                        cluster_sample_ids.add(candidates['sample_id'].iat[check])
-                if matched:
-                    available.iat[check] = False
-                    matches.append(candidates['label'].iat[check])
-        if matches:
-            df.loc[[base['label'], *matches], 'cluster_id'] = next_cluster_id
+                if is_match.iat[check]:
+                    matches.append(check)
+
+        if one_call_per_sample:
+            ranked = candidates.iloc[matches]
+            ranked = ranked.assign(
+                score=score,
+                start_distance=(ranked['POS'] - base['POS']).abs(),
+                end_distance=(ranked['END'] - base['END']).abs(),
+            ).sort_values(
+                ['score', 'start_distance', 'end_distance'],
+                ascending=[False, True, True],
+                kind='stable',
+            )
+            is_best = ~ranked['sample_id'].duplicated()
+            matches = ranked.index[is_best & ranked['sample_id'].ne(base['sample_id'])]
+
+        available.iloc[[base_idx, *matches]] = False
+        if len(matches):
+            labels = candidates['label'].iloc[matches]
+            df.loc[[base['label'], *labels], 'cluster_id'] = next_cluster_id
             next_cluster_id += 1
     return next_cluster_id
 
