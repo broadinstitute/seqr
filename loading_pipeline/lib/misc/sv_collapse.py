@@ -61,32 +61,6 @@ def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_)
         yield group
 
 
-def _genotype_masks(candidates, samples):
-    format_keys = candidates['FORMAT'].str.split(':')
-    if not format_keys.map(lambda keys: 'GT' in keys).all():
-        msg = 'FORMAT is missing GT'
-        raise ValueError(msg)
-    return pd.DataFrame(
-        {
-            sample: pd.Series(
-                [
-                    dict(zip(keys, values, strict=False))
-                    for keys, values in zip(
-                        format_keys,
-                        candidates[sample].str.split(':'),
-                        strict=True,
-                    )
-                ],
-                index=candidates.index,
-            )
-            .str.get('GT')
-            .str.contains(r'(?:^|[/|])1(?:$|[/|])', na=False)
-            for sample in samples
-        },
-        index=candidates.index,
-    )
-
-
 def _bnd_is_match(candidates, base_idx):
     alt = candidates['ALT'].str.split(',').str[0]
     mate = alt.str.extract(BND_MATE)
@@ -163,8 +137,7 @@ def _collapse_group(  # noqa: PLR0913
     group,
     svtype,
     keep,
-    gt,
-    samples,
+    one_call_per_sample,
     next_cluster_id,
     refdist=DEFAULT_REFDIST,
     pctsize=DEFAULT_PCTSIZE,
@@ -182,7 +155,6 @@ def _collapse_group(  # noqa: PLR0913
         kind='stable',
     ).reset_index(names='label')
 
-    masks = _genotype_masks(candidates, samples) if gt != 'off' else None
     available = pd.Series(True, index=candidates.index)
     base_order = candidates.sort_values(
         sort_columns,
@@ -207,7 +179,9 @@ def _collapse_group(  # noqa: PLR0913
                 pctovl,
             )
 
-        cluster_mask = masks.iloc[base_idx].copy() if masks is not None else None
+        cluster_sample_ids = (
+            {candidates['sample_id'].iat[base_idx]} if one_call_per_sample else None
+        )
         matches = []
         for checks in (
             range(base_idx - 1, -1, -1),
@@ -217,11 +191,11 @@ def _collapse_group(  # noqa: PLR0913
                 if not available.iat[check]:
                     continue
                 matched = is_match.iat[check]
-                if matched and gt != 'off':
-                    if (cluster_mask & masks.iloc[check]).any():
+                if matched and one_call_per_sample:
+                    if candidates['sample_id'].iat[check] in cluster_sample_ids:
                         matched = False
                     else:
-                        cluster_mask |= masks.iloc[check]
+                        cluster_sample_ids.add(candidates['sample_id'].iat[check])
                 if matched:
                     available.iat[check] = False
                     matches.append(candidates['label'].iat[check])
@@ -233,11 +207,20 @@ def _collapse_group(  # noqa: PLR0913
     return next_cluster_id
 
 
-def collapse(df, *, type_params, keep='first', gt='off'):
-    samples = df.columns[df.columns.get_loc('FORMAT') + 1 :]
+def collapse(df, *, type_params, keep='first', one_call_per_sample=False):
     df['END'] = df['END'].astype(int)
     df['SVLEN'] = df['SVLEN'].fillna(df['END'] - df['POS'] + 1).astype(int).abs()
     df['SVLEN'] = df['SVLEN'].mask(df['SVTYPE'] == 'BND', 0)
+    if one_call_per_sample:
+        samples = df.columns[df.columns.get_loc('FORMAT') + 1:]
+        df['sample_id'] = df.apply(
+            lambda row: next(
+                sample
+                for sample in samples
+                if '1' in row[sample].split(':')[row['FORMAT'].split(':').index('GT')]
+            ),
+            axis=1,
+        )
 
     df['cluster_id'] = None
     next_cluster_id = 0
@@ -248,8 +231,7 @@ def collapse(df, *, type_params, keep='first', gt='off'):
                 group,
                 svtype,
                 keep,
-                gt,
-                samples,
+                one_call_per_sample,
                 next_cluster_id,
                 **type_params[svtype],
             )
