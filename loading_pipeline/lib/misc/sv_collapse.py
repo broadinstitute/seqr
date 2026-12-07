@@ -9,15 +9,6 @@ DEFAULT_PCTOVL = 0.0
 BND_MATE = r'[\[\]](?P<chrom>[^\[\]:]+):(?P<pos>\d+)[\[\]]'
 
 
-def _annotate(df):
-    end = pd.to_numeric(df['END'], errors='coerce')
-    df['end'] = (end + 1).where(end >= df['POS'], df['POS'] + df['REF'].str.len())
-    df['end'] = df['end'].astype(int)
-    svlen = df['SVLEN'].dropna().str.split(',').str[0].astype(int).abs()
-    df['size'] = svlen.reindex(df.index).fillna(df['end'] - df['POS'])
-    df['size'] = df['size'].mask(df['SVTYPE'] == 'BND', 0).astype(int)
-
-
 def _split_large_groups(rows, keys, lo, hi, name):
     large = rows.groupby(keys)['POS'].transform('size') >= SUB_CHUNK_THRESHOLD
     rows = rows.assign(lo=lo.where(large, 0), hi=hi.where(large, 0)).sort_values(
@@ -39,19 +30,19 @@ def _clustered_rows(df, type_params):
         & alt.ne('*')
         & alt.str[0].ne('.')
         & alt.str[-1].ne('.')
-        & ((df['SVTYPE'] == 'BND') | (df['size'] >= SIZEMIN))
+        & ((df['SVTYPE'] == 'BND') | (df['SVLEN'] >= SIZEMIN))
     ].groupby('SVTYPE', sort=False)
 
 
 def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_):
     new_chrom = rows['#CHROM'].ne(rows['#CHROM'].shift())
     chrom_run = new_chrom.cumsum()
-    prev_end = rows.groupby(chrom_run)['end'].cummax().groupby(chrom_run).shift()
-    new_chunk = new_chrom | (rows['POS'] > prev_end + refdist)
+    prev_end = rows.groupby(chrom_run)['END'].cummax().groupby(chrom_run).shift()
+    new_chunk = new_chrom | (rows['POS'] > prev_end + refdist + 1)
     rows = rows.assign(chunk=new_chunk.cumsum())
 
-    signed_size = -rows['size'] if svtype == 'DEL' else rows['size']
-    diff = rows['size'] * (1 - pctsize)
+    signed_size = -rows['SVLEN'] if svtype == 'DEL' else rows['SVLEN']
+    diff = rows['SVLEN'] * (1 - pctsize)
     rows = _split_large_groups(
         rows,
         ['chunk'],
@@ -63,7 +54,7 @@ def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_)
         rows,
         ['chunk', 'size_group'],
         rows['POS'] - refdist,
-        rows['end'] + refdist,
+        rows['END'] + refdist + 1,
         'dist_group',
     )
     for _, group in rows.groupby(['chunk', 'size_group', 'dist_group'], sort=False):
@@ -142,11 +133,11 @@ def _bnd_is_match(candidates, base_idx):
 
 def _is_match(candidates, base_idx, svtype, refdist, pctsize, pctovl):  # noqa: PLR0913
     base = candidates.iloc[base_idx]
-    half_size = candidates['size'] // 2 if svtype == 'INS' else 0
+    half_size = candidates['SVLEN'] // 2 if svtype == 'INS' else 0
     inflated_start = candidates['POS'] - half_size
-    inflated_end = candidates['end'] + half_size
-    base_size = max(base['size'], 1)
-    candidate_sizes = candidates['size'].clip(lower=1)
+    inflated_end = candidates['END'] + half_size + 1
+    base_size = max(base['SVLEN'], 1)
+    candidate_sizes = candidates['SVLEN'].clip(lower=1)
     sizesim = candidate_sizes.clip(upper=base_size) / candidate_sizes.clip(
         lower=base_size,
     )
@@ -159,7 +150,7 @@ def _is_match(candidates, base_idx, svtype, refdist, pctsize, pctovl):  # noqa: 
     is_match = (
         (
             candidates['POS'].clip(lower=base['POS'] - refdist)
-            < candidates['end'].clip(upper=base['end'] + refdist)
+            < candidates['END'].clip(upper=base['END'] + refdist) + 1
         )
         & (sizesim >= pctsize)
         & (recovl >= pctovl)
@@ -179,14 +170,14 @@ def _collapse_group(  # noqa: PLR0913
     pctsize=DEFAULT_PCTSIZE,
     pctovl=DEFAULT_PCTOVL,
 ):
-    sort_columns = ['POS', 'size', 'REF']
+    sort_columns = ['POS', 'SVLEN', 'REF']
     ascending = [True, False, False]
     if keep == 'maxqual':
         group = group.assign(QUAL=group['QUAL'].astype(int))
         sort_columns = ['QUAL', *sort_columns]
         ascending = [False, *ascending]
     candidates = group.sort_values(
-        ['size', *sort_columns],
+        ['SVLEN', *sort_columns],
         ascending=[True, *ascending],
         kind='stable',
     ).reset_index(names='label')
@@ -244,7 +235,10 @@ def _collapse_group(  # noqa: PLR0913
 
 def collapse(df, *, type_params, keep='first', gt='off'):
     samples = df.columns[df.columns.get_loc('FORMAT') + 1 :]
-    _annotate(df)
+    df['END'] = df['END'].astype(int)
+    df['SVLEN'] = df['SVLEN'].fillna(df['END'] - df['POS'] + 1).astype(int).abs()
+    df['SVLEN'] = df['SVLEN'].mask(df['SVTYPE'] == 'BND', 0)
+
     df['cluster_id'] = None
     next_cluster_id = 0
     for svtype, rows in _clustered_rows(df, type_params):
@@ -259,5 +253,4 @@ def collapse(df, *, type_params, keep='first', gt='off'):
                 next_cluster_id,
                 **type_params[svtype],
             )
-    df = df.drop(columns=['end', 'size'])
     return df
