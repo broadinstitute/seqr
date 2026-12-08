@@ -52,7 +52,7 @@ def run_command(cmd: list[str]):
         raise
 
 
-def sv_collapse(df, type_params, keep='first', samples=None):
+def sv_collapse(df, type_params, keep='first', one_call_per=None):
     is_sizeless = df['SVTYPE'].isin(['BND', 'CTX'])
     is_sizeless |= (df['SVTYPE'] == 'INS') & df['SVLEN'].isna()
     df['QUAL'] = df['QUAL'].astype(int)
@@ -67,17 +67,6 @@ def sv_collapse(df, type_params, keep='first', samples=None):
         df.loc[cpx.index, 'SVLEN'] = (cpx['POS'] - cpx['POS2'].astype(int)).where(
             cpx['CPX_TYPE'].str.contains('__POS'),
             (cpx['END2'].astype(int) - cpx['END']).abs(),
-        )
-
-    one_call_per_sample = samples is not None
-    if one_call_per_sample:
-        df['sample_id'] = df.apply(
-            lambda row: next(
-                sample
-                for sample in samples
-                if '1' in row[sample].split(':')[row['FORMAT'].split(':').index('GT')]
-            ),
-            axis=1,
         )
 
     df['cluster_id'] = None
@@ -103,7 +92,7 @@ def sv_collapse(df, type_params, keep='first', samples=None):
                 next_cluster_id,
                 match_and_score,
                 keep,
-                one_call_per_sample,
+                one_call_per,
                 **type_params[svtype],
             )
     return df
@@ -231,7 +220,7 @@ def _get_matches(
     base_idx,
     available,
     match_and_score,
-    one_call_per_sample,
+    one_call_per,
     pctsize=DEFAULT_PCTSIZE,
     **params,
 ):
@@ -256,7 +245,7 @@ def _get_matches(
             if is_match.iat[check]:
                 matches.append(check)
 
-    if one_call_per_sample:
+    if one_call_per:
         ranked = candidates.iloc[matches]
         base = candidates.iloc[base_idx]
         ranked = ranked.assign(
@@ -268,8 +257,8 @@ def _get_matches(
             ascending=[False, True, True],
             kind='stable',
         )
-        is_best = ~ranked['sample_id'].duplicated()
-        matches = ranked.index[is_best & ranked['sample_id'].ne(base['sample_id'])]
+        is_best = ~ranked[one_call_per].duplicated()
+        matches = ranked.index[is_best & ranked[one_call_per].ne(base[one_call_per])]
 
     return matches
 
@@ -322,7 +311,7 @@ def _collapse_unsized_to_sized_ins(
     df,
     rows,
     next_cluster_id,
-    one_call_per_sample,
+    one_call_per,
     refdist=DEFAULT_REFDIST,
     **_,
 ):
@@ -347,20 +336,20 @@ def _collapse_unsized_to_sized_ins(
     is_valid = pairs['distance'].le(refdist) & pairs['SVLEN_kept'].ge(
         MIN_INS_LENGTH_RATIO * longest.fillna(0),
     )
-    if one_call_per_sample:
+    if one_call_per:
         clustered = rows[rows['cluster_id'].notna()]
-        in_cluster = pairs.set_index(['cluster_id_kept', 'sample_id']).index.isin(
-            clustered.set_index(['cluster_id', 'sample_id']).index,
+        in_cluster = pairs.set_index(['cluster_id_kept', one_call_per]).index.isin(
+            clustered.set_index(['cluster_id', one_call_per]).index,
         )
-        is_valid &= ~in_cluster & pairs['sample_id'].ne(pairs['sample_id_kept'])
+        is_valid &= ~in_cluster & pairs[one_call_per].ne(pairs[f'{one_call_per}_kept'])
 
     pairs = pairs[is_valid].sort_values(
         ['score', 'distance', 'ID', 'ID_kept'],
         ascending=[False, True, False, False],
     )
     pairs = pairs.drop_duplicates('label')
-    if one_call_per_sample:
-        pairs = pairs.drop_duplicates(['kept_label', 'sample_id'])
+    if one_call_per:
+        pairs = pairs.drop_duplicates(['kept_label', one_call_per])
 
     new_clusters = pairs.loc[pairs['cluster_id_kept'].isna(), 'kept_label'].unique()
     df.loc[new_clusters, 'cluster_id'] = range(

@@ -16,6 +16,7 @@ from loading_pipeline.lib.tasks.write_existing_variants_parquet import (
     WriteExistingVariantsParquetTask,
 )
 
+EXISTING_SAMPLE_ID = 'seqr_existing'
 SIZED_EVENT_PARAMS = {'pctsize': 0.5, 'pctovl': 0.1, 'refdist': 20000}
 UNSIZED_EVENT_PARAMS = {'refdist': 2000}
 TRUVARI_PARAMS = {
@@ -65,8 +66,16 @@ class WriteDeduplicatedSvVcfTask(BaseVCFTask):
         existing_variants_df = self._load_existing_variants_df()
         df = pd.concat([sv_df, existing_variants_df], ignore_index=True)
 
-        df = sv_collapse(df, TRUVARI_PARAMS, samples=samples)
-        df = df[df['cluster_id'].notna() | (df['sample_id'] != 'seqr_existing')]
+        df['sample_id'] = df.apply(
+            lambda row: next(
+                sample
+                for sample in [EXISTING_SAMPLE_ID, *samples]
+                if '1' in row[sample].split(':')[row['FORMAT'].split(':').index('GT')]
+            ),
+            axis=1,
+        )
+        df = sv_collapse(df, TRUVARI_PARAMS, one_call_per='sample_id')
+        df = df[df['cluster_id'].notna() | (df['sample_id'] != EXISTING_SAMPLE_ID)]
 
         return df
 
@@ -83,7 +92,7 @@ class WriteDeduplicatedSvVcfTask(BaseVCFTask):
         df['ID'] = df['variant_id']
         df['QUAL'] = 0
         df['FORMAT'] = 'GT'
-        df['seqr_existing'] = '1/1'
+        df[EXISTING_SAMPLE_ID] = '1/1'
 
         return df
 
