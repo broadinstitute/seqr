@@ -7,6 +7,8 @@ DEFAULT_REFDIST = 500
 DEFAULT_PCTSIZE = 0.95
 DEFAULT_PCTOVL = 0.0
 BREAKEND_TYPES = ('BND', 'CPX', 'CTX')
+MIN_INS_END_LENGTH = 20
+MIN_INS_LENGTH_RATIO = 0.8
 
 
 def _split_large_groups(rows, keys, lo, hi, name):
@@ -27,7 +29,7 @@ def _groups(rows, svtype, refdist=DEFAULT_REFDIST, pctsize=DEFAULT_PCTSIZE, **_)
     rows = rows.assign(chunk=(rows['POS'] > prev_end + refdist + 1).cumsum())
 
     signed_size = -rows['SVLEN'] if svtype == 'DEL' else rows['SVLEN']
-    diff = rows['SVLEN'] * (1 - pctsize)
+    diff = float('inf') if svtype == 'INS' else rows['SVLEN'] * (1 - pctsize)
     rows = _split_large_groups(
         rows,
         ['chunk'],
@@ -64,7 +66,7 @@ def _bnd_match_and_score(candidates, base_idx):
     ciend = ci['CIEND'].str.split(',').str[1].astype(float).abs().fillna(0)
     is_match = _bnd_within_window(candidates['POS'], cipos, base_idx)
     is_match &= _bnd_within_window(candidates['END'], ciend, base_idx)
-    if candidates['POS2'].notna().any():
+    if 'POS2' in candidates and candidates['POS2'].notna().any():
         is_match &= _bnd_within_window(candidates['POS2'].astype(int), 0, base_idx)
         is_match &= _bnd_within_window(candidates['END2'].astype(int), 0, base_idx)
 
@@ -96,23 +98,28 @@ def _match_and_score(candidates, base_idx, svtype, sizesim, refdist, pctovl):
     return is_match, sizesim + recovl
 
 
+def _get_sort(keep):
+    sort_columns = ['POS', 'SVLEN']
+    ascending = [True, False]
+    if keep == 'maxqual':
+        sort_columns = ['QUAL', *sort_columns]
+        ascending = [False, *ascending]
+    return sort_columns, ascending
+
+
 def _collapse_group(
     df,
     group,
+    next_cluster_id,
     svtype,
     keep,
     one_call_per_sample,
-    next_cluster_id,
+    unsized=False,
     refdist=DEFAULT_REFDIST,
     pctsize=DEFAULT_PCTSIZE,
     pctovl=DEFAULT_PCTOVL,
 ):
-    sort_columns = ['POS', 'SVLEN', 'REF']
-    ascending = [True, False, False]
-    if keep == 'maxqual':
-        group = group.assign(QUAL=group['QUAL'].astype(int))
-        sort_columns = ['QUAL', *sort_columns]
-        ascending = [False, *ascending]
+    sort_columns, ascending = _get_sort(keep)
     candidates = group.sort_values(
         ['SVLEN', *sort_columns],
         ascending=[True, *ascending],
@@ -132,6 +139,10 @@ def _collapse_group(
         sizesim = _sizesim(candidates, base_idx)
         if svtype in BREAKEND_TYPES:
             is_match, score = _bnd_match_and_score(candidates, base_idx)
+        elif unsized:
+            is_match = (candidates['POS'] - candidates['POS'].iat[base_idx]).abs() <= refdist
+            has_end = candidates[['LEFT_SVINSLEN', 'RIGHT_SVINSLEN']].astype(float) >= MIN_INS_END_LENGTH
+            score = (has_end & has_end.iloc[base_idx]).any(axis=1).astype(int)
         else:
             is_match, score = _match_and_score(
                 candidates,
@@ -158,7 +169,7 @@ def _collapse_group(
         if one_call_per_sample:
             ranked = candidates.iloc[matches]
             ranked = ranked.assign(
-                score=score,
+                score=score.iloc[matches],
                 start_distance=(ranked['POS'] - base['POS']).abs(),
                 end_distance=(ranked['END'] - base['END']).abs(),
             ).sort_values(
@@ -177,11 +188,110 @@ def _collapse_group(
     return next_cluster_id
 
 
+def _collapse_unsized_to_sized_ins(
+    df,
+    rows,
+    next_cluster_id,
+    svtype,
+    keep,
+    one_call_per_sample,
+    refdist=DEFAULT_REFDIST,
+):
+    sized = rows[rows['SVLEN'].notna()]
+    sort_columns, ascending = _get_sort(keep)
+    kept = sized.sort_values(sort_columns, ascending=ascending, kind='stable')
+    kept = kept[kept['cluster_id'].isna() | ~kept['cluster_id'].duplicated()]
+
+    pairs = (
+        rows[rows['SVLEN'].isna()]
+        .reset_index(names='label')
+        .merge(
+            kept.reset_index(names='kept_label'),
+            how='cross',
+            suffixes=('', '_kept'),
+        )
+    )
+    longest = pairs[['LEFT_SVINSLEN', 'RIGHT_SVINSLEN']].astype(float).max(axis=1)
+    pairs = pairs.assign(
+        score=(
+            pairs['SVLEN_kept'].ge(MIN_INS_END_LENGTH)
+            & longest.ge(MIN_INS_END_LENGTH)
+        ).astype(int),
+        distance=(pairs['POS'] - pairs['POS_kept']).abs(),
+    )
+    is_valid = (
+        pairs['distance'].le(refdist)
+        & pairs['SVLEN_kept'].ge(MIN_INS_LENGTH_RATIO * longest.fillna(0))
+    )
+    if one_call_per_sample:
+        clustered = rows[rows['cluster_id'].notna()]
+        in_cluster = pairs.set_index(['cluster_id_kept', 'sample_id']).index.isin(
+            clustered.set_index(['cluster_id', 'sample_id']).index,
+        )
+        is_valid &= ~in_cluster & pairs['sample_id'].ne(pairs['sample_id_kept'])
+
+    pairs = pairs[is_valid].sort_values(
+        ['score', 'distance', 'ID', 'ID_kept'],
+        ascending=[False, True, False, False],
+    )
+    pairs = pairs.drop_duplicates('label')
+    if one_call_per_sample:
+        pairs = pairs.drop_duplicates(['kept_label', 'sample_id'])
+
+    new_clusters = pairs.loc[pairs['cluster_id_kept'].isna(), 'kept_label'].unique()
+    df.loc[new_clusters, 'cluster_id'] = range(
+        next_cluster_id,
+        next_cluster_id + len(new_clusters),
+    )
+    kept_labels = pairs.set_index('label')['kept_label']
+    df.loc[kept_labels.index, 'cluster_id'] = kept_labels.map(df['cluster_id'])
+    return next_cluster_id + len(new_clusters)
+
+
+def _collapse_ins_group(
+    df,
+    group,
+    next_cluster_id,
+    *args,
+    refdist=DEFAULT_REFDIST,
+    **kwargs,
+):
+    next_cluster_id = _collapse_group(
+        df,
+        group[group['SVLEN'].notna()],
+        next_cluster_id,
+        *args,
+        refdist=refdist,
+        **kwargs,
+    )
+
+    next_cluster_id = _collapse_unsized_to_sized_ins(
+        df,
+        df.loc[group.index],
+        next_cluster_id,
+        *args,
+        refdist=refdist,
+    )
+
+    return _collapse_group(
+        df,
+        group[group['SVLEN'].isna() & df.loc[group.index, 'cluster_id'].isna()],
+        next_cluster_id,
+        *args,
+        unsized=True,
+        refdist=refdist,
+        **kwargs,
+    )
+
+
 def sv_collapse(df, *, type_params, keep='first', samples=None):
+    is_sizeless = df['SVTYPE'].isin(['BND', 'CTX'])
+    is_sizeless |= (df['SVTYPE'] == 'INS') & df['SVLEN'].isna()
+    df['QUAL'] = df['QUAL'].astype(int)
     df['END'] = df['END'].astype(int)
     df['SVLEN'] = df['SVLEN'].fillna(df['END'] - df['POS'] + 1).astype(int).abs()
-    df['SVLEN'] = df['SVLEN'].mask(df['SVTYPE'].isin(['BND', 'CTX']))
-    for column in ('CPX_TYPE', 'CHR2', 'POS2', 'END2'):
+    df['SVLEN'] = df['SVLEN'].mask(is_sizeless)
+    for column in ('CPX_TYPE', 'CHR2'):
         if column not in df:
             df[column] = None
     cpx = df[df['SVTYPE'] == 'CPX']
@@ -213,14 +323,15 @@ def sv_collapse(df, *, type_params, keep='first', samples=None):
         sort=False,
         dropna=False,
     ):
+        collapse = _collapse_ins_group if svtype == 'INS' else _collapse_group
         for group in _groups(rows, svtype, **type_params[svtype]):
-            next_cluster_id = _collapse_group(
+            next_cluster_id = collapse(
                 df,
                 group,
+                next_cluster_id,
                 svtype,
                 keep,
                 one_call_per_sample,
-                next_cluster_id,
                 **type_params[svtype],
             )
     return df
