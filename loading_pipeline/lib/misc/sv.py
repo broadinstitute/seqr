@@ -210,15 +210,62 @@ def _get_sort(keep):
     return sort_columns, ascending
 
 
+def _get_matches(
+    candidates,
+    base_idx,
+    available,
+    match_and_score,
+    one_call_per_sample,
+    pctsize=DEFAULT_PCTSIZE,
+    **params,
+):
+    sizesim = _sizesim(candidates, base_idx)
+    is_match, score = match_and_score(
+        candidates,
+        base_idx,
+        sizesim=sizesim,
+        **params,
+    )
+
+    matches = []
+    for checks in (
+        range(base_idx - 1, -1, -1),
+        range(base_idx + 1, len(candidates)),
+    ):
+        for check in checks:
+            if not available.iat[check]:
+                continue
+            if sizesim.iat[check] < pctsize:
+                break
+            if is_match.iat[check]:
+                matches.append(check)
+
+    if one_call_per_sample:
+        ranked = candidates.iloc[matches]
+        base = candidates.iloc[base_idx]
+        ranked = ranked.assign(
+            score=score.iloc[matches],
+            start_distance=(ranked['POS'] - base['POS']).abs(),
+            end_distance=(ranked['END'] - base['END']).abs(),
+        ).sort_values(
+            ['score', 'start_distance', 'end_distance'],
+            ascending=[False, True, True],
+            kind='stable',
+        )
+        is_best = ~ranked['sample_id'].duplicated()
+        matches = ranked.index[is_best & ranked['sample_id'].ne(base['sample_id'])]
+
+    return matches
+
+
 def _collapse_group(
     df,
     group,
     next_cluster_id,
     match_and_score,
     keep,
-    one_call_per_sample,
-    pctsize=DEFAULT_PCTSIZE,
-    **params,
+    *args,
+    **kwargs,
 ):
     sort_columns, ascending = _get_sort(keep)
     candidates = group.sort_values(
@@ -236,46 +283,20 @@ def _collapse_group(
     for base_idx in base_order.index:
         if not available.iat[base_idx]:
             continue
-        base = candidates.iloc[base_idx]
-        sizesim = _sizesim(candidates, base_idx)
-        is_match, score = match_and_score(
+        matches = _get_matches(
             candidates,
             base_idx,
-            sizesim=sizesim,
-            **params,
+            available,
+            match_and_score,
+            *args,
+            **kwargs,
         )
-
-        matches = []
-        for checks in (
-            range(base_idx - 1, -1, -1),
-            range(base_idx + 1, len(candidates)),
-        ):
-            for check in checks:
-                if not available.iat[check]:
-                    continue
-                if sizesim.iat[check] < pctsize:
-                    break
-                if is_match.iat[check]:
-                    matches.append(check)
-
-        if one_call_per_sample:
-            ranked = candidates.iloc[matches]
-            ranked = ranked.assign(
-                score=score.iloc[matches],
-                start_distance=(ranked['POS'] - base['POS']).abs(),
-                end_distance=(ranked['END'] - base['END']).abs(),
-            ).sort_values(
-                ['score', 'start_distance', 'end_distance'],
-                ascending=[False, True, True],
-                kind='stable',
-            )
-            is_best = ~ranked['sample_id'].duplicated()
-            matches = ranked.index[is_best & ranked['sample_id'].ne(base['sample_id'])]
 
         available.iloc[[base_idx, *matches]] = False
         if len(matches):
             labels = candidates['label'].iloc[matches]
-            df.loc[[base['label'], *labels], 'cluster_id'] = next_cluster_id
+            base_label = candidates.iloc[base_idx]['label']
+            df.loc[[base_label, *labels], 'cluster_id'] = next_cluster_id
             next_cluster_id += 1
     return next_cluster_id
 
