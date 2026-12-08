@@ -183,12 +183,9 @@ def _match_and_score(candidates, base_idx, svtype, sizesim, refdist, pctovl):
     )
     recovl = (overlap / longest).where(overlap > 0, 0)
     is_match = (
-        (
-            candidates['POS'].clip(lower=base['POS'] - refdist)
-            < candidates['END'].clip(upper=base['END'] + refdist) + 1
-        )
-        & (recovl >= pctovl)
-    )
+        candidates['POS'].clip(lower=base['POS'] - refdist)
+        < candidates['END'].clip(upper=base['END'] + refdist) + 1
+    ) & (recovl >= pctovl)
     return is_match, sizesim + recovl
 
 
@@ -234,8 +231,13 @@ def _collapse_group(
         if svtype in BREAKEND_TYPES:
             is_match, score = _bnd_match_and_score(candidates, base_idx)
         elif unsized:
-            is_match = (candidates['POS'] - candidates['POS'].iat[base_idx]).abs() <= refdist
-            has_end = candidates[['LEFT_SVINSLEN', 'RIGHT_SVINSLEN']].astype(float) >= MIN_INS_END_LENGTH
+            is_match = (
+                candidates['POS'] - candidates['POS'].iat[base_idx]
+            ).abs() <= refdist
+            has_end = (
+                candidates[['LEFT_SVINSLEN', 'RIGHT_SVINSLEN']].astype(float)
+                >= MIN_INS_END_LENGTH
+            )
             score = (has_end & has_end.iloc[base_idx]).any(axis=1).astype(int)
         else:
             is_match, score = _match_and_score(
@@ -308,14 +310,12 @@ def _collapse_unsized_to_sized_ins(
     longest = pairs[['LEFT_SVINSLEN', 'RIGHT_SVINSLEN']].astype(float).max(axis=1)
     pairs = pairs.assign(
         score=(
-            pairs['SVLEN_kept'].ge(MIN_INS_END_LENGTH)
-            & longest.ge(MIN_INS_END_LENGTH)
+            pairs['SVLEN_kept'].ge(MIN_INS_END_LENGTH) & longest.ge(MIN_INS_END_LENGTH)
         ).astype(int),
         distance=(pairs['POS'] - pairs['POS_kept']).abs(),
     )
-    is_valid = (
-        pairs['distance'].le(refdist)
-        & pairs['SVLEN_kept'].ge(MIN_INS_LENGTH_RATIO * longest.fillna(0))
+    is_valid = pairs['distance'].le(refdist) & pairs['SVLEN_kept'].ge(
+        MIN_INS_LENGTH_RATIO * longest.fillna(0),
     )
     if one_call_per_sample:
         clustered = rows[rows['cluster_id'].notna()]
