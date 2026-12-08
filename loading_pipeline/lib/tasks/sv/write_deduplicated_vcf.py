@@ -12,8 +12,8 @@ from loading_pipeline.lib.tasks.base.base_vcf import BaseVCFTask
 from loading_pipeline.lib.tasks.sv.write_combined_vcf import (
     WriteCombinedSvVcf,
 )
-from loading_pipeline.lib.tasks.sv.write_existing_variants_vcf import (
-    WriteExistingVariantsVcfTask,
+from loading_pipeline.lib.tasks.write_existing_variants_parquet import (
+    WriteExistingVariantsParquetTask,
 )
 
 SIZED_EVENT_PARAMS = {'pctsize': 0.5, 'pctovl': 0.1, 'refdist': 20000}
@@ -43,7 +43,7 @@ class WriteDeduplicatedSvVcfTask(BaseVCFTask):
     def requires(self) -> list[luigi.Task]:
         return [
             self.clone(WriteCombinedSvVcf),
-            self.clone(WriteExistingVariantsVcfTask),
+            self.clone(WriteExistingVariantsParquetTask),
         ]
 
     def output_dir(self) -> str:
@@ -57,38 +57,38 @@ class WriteDeduplicatedSvVcfTask(BaseVCFTask):
         )
 
     def create_data_frame(self) -> pd.DataFrame:
-        for target in self.input()[1]:  # TODO remove once switch to existing parquet instead of VCF
-            target.localize()
-
-        existing_header = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(['view', '-h'], existing_header, self.input()[1][:1])
-
-        metadata_header = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(['view', '-h', '-G'], metadata_header, self.input()[0][:1])
-
-        samples_header = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(['view', '-h'], samples_header, self.input()[0][:1])
-
-        header_target = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(
-            ['merge', '--print-header'],
-            header_target,
-            [metadata_header, existing_header, samples_header],
-            output_type='v',
-        )
-
-        existing_merged_target = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(
-            ['merge', '-m', 'id', '--use-header', header_target.path],
-            existing_merged_target,
-            [targets[0] for targets in self.input()],
-        )
-
-        df = self.import_vcf(existing_merged_target)
-        header_line = self.find_vcf_header_line(header_target, '#CHROM')
+        sv_input = self.input()[0][0]
+        header_line = self.find_vcf_header_line(sv_input, '#CHROM')
         samples = set(header_line.split('FORMAT', 1)[-1].strip().split())
+
+        sv_df = self.import_vcf(sv_input)
+        existing_variants_df = self._load_existing_variants_df()
+        df = pd.concat([sv_df, existing_variants_df], ignore_index=True)
 
         df = sv_collapse(df, TRUVARI_PARAMS, samples=samples)
         df = df[df['cluster_id'].notna() | (df['sample_id'] != 'seqr_existing')]
 
         return df
+
+    def _load_existing_variants_df(self) -> pd.DataFrame:
+        parquet = self.input()[1]
+        parquet.format = luigi.format.Nop
+        with parquet.open() as f:
+            df = pd.read_parquet(f)
+
+        df['SVTYPE'] = df['svType'].str.decode('utf-8')
+        df['#CHROM'], df['POS'] = self._chrom_pos(df['xpos'])
+        df['CHR2'], df['END'] = self._chrom_pos(df['xpos_end'])
+        df['CHR2'] = df['CHR2'].mask(df['CHR2'] == df['#CHROM'])
+        df['ID'] = df['variant_id']
+        df['QUAL'] = 0
+        df['FORMAT'] = 'GT'
+        df['seqr_existing'] = '1/1'
+
+        return df
+
+    @staticmethod
+    def _chrom_pos(xpos: pd.Series) -> tuple[pd.Series, pd.Series]:
+        chrom = (xpos // 1_000_000_000).astype(str).replace({'23': 'X', '24': 'Y'})
+        pos = xpos % 1_000_000_000
+        return 'chr' + chrom, pos

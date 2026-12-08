@@ -64,11 +64,11 @@
              |                         |
              v                         v
 SingleSampleVCFTask(1)...   SingleSampleVCFTask(N)
-             |_________________________|             WriteExistingVariantsParquetTask
-                         |                                         |
-                         v                                         v
-               WriteCombinedSvVcf                   WriteExistingVariantsVcfTask
-                         |_________________________________________|
+             |_________________________|          
+                         |                                         
+                         v                                         
+               WriteCombinedSvVcf         WriteExistingVariantsParquetTask
+                         |_______________________________|
                                 |                              
                                 v
                      WriteDeduplicatedSvVcfTask
