@@ -155,7 +155,7 @@ CONSTRAINT_TRANSCRIPT_FIELDS = {
 
 
 def get_transcripts_with_constraints(transcript_filter):
-    total_genes = GeneConstraint.objects.values('transcript__gene_id').distinct().count()
+    total_transcripts = GeneConstraint.objects.count()
 
     transcripts = {}
     for constraints in get_json_for_queryset(
@@ -163,7 +163,7 @@ def get_transcripts_with_constraints(transcript_filter):
         additional_values={key: F(field) for key, field in CONSTRAINT_TRANSCRIPT_FIELDS.items()},
     ):
         transcript = {key: constraints.pop(key) for key in CONSTRAINT_TRANSCRIPT_FIELDS}
-        transcripts[transcript['transcriptId']] = {**transcript, 'constraints': {**constraints, 'totalGenes': total_genes}}
+        transcripts[transcript['transcriptId']] = {**transcript, 'constraints': {**constraints, 'totalTranscripts': total_transcripts}}
     return transcripts
 
 

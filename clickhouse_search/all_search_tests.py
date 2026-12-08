@@ -55,7 +55,7 @@ SEARCH_RESPONSE_KEYS = {
 }
 
 CONSTRAINTS = {
-    'misZ': -0.7773, 'misZRank': 1, 'louef': 1.606, 'louefRank': 0, 'pli': 0.00090576, 'pliRank': 1, 'totalGenes': 4,
+    'misZ': -0.7773, 'misZRank': 1, 'louef': 1.606, 'louefRank': 0, 'pli': 0.00090576, 'pliRank': 1, 'totalTranscripts': 5,
 }
 CONSTRAINT_TRANSCRIPTS = {
     'ENST00000383791': {
@@ -65,7 +65,7 @@ CONSTRAINT_TRANSCRIPTS = {
     'ENST00000408919': {
         'transcriptId': 'ENST00000408919', 'geneId': 'ENSG00000177000', 'isManeSelect': False, 'canonical': True,
         'constraints': {
-            'misZ': 2.1543, 'misZRank': 3, 'louef': 0.1, 'louefRank': 3, 'pli': 0.99, 'pliRank': 0, 'totalGenes': 4,
+            'misZ': 2.1543, 'misZRank': 3, 'louef': 0.1, 'louefRank': 3, 'pli': 0.99, 'pliRank': 0, 'totalTranscripts': 5,
         },
     },
     'ENST00000234626': {

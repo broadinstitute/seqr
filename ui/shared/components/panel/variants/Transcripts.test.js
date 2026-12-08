@@ -42,9 +42,9 @@ test('shows constraint labels for every transcript that has constraint scores', 
   expect(text.match(/MISSENSE CONSTR/g)).toHaveLength(2)
   expect(text.match(/LOF CONSTR/g)).toHaveLength(1)
   const popupText = wrapper.find('Popup').map(popup => mount(<div>{popup.prop('content')}</div>).text()).join(' ')
-  expect(popupText).toContain('This transcript ranks as the 3,201st')
-  expect(popupText).toContain('This transcript ranks as the 1,349th')
-  expect(popupText).toContain('This transcript ranks as the 2,225th')
+  expect(popupText).toContain('This transcript ranks 3201 most constrained')
+  expect(popupText).toContain('This transcript ranks 1349 most constrained')
+  expect(popupText).toContain('This transcript ranks 2225 most constrained')
   expect(popupText).not.toContain('haploinsufficiency')
 
   const svText = labelText({ ...NON_PREFERRED_TRANSCRIPT_VARIANT, transcripts: SV_VARIANT_WITH_CONSTRAINED_GENES.transcripts })

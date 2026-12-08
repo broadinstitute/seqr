@@ -485,22 +485,10 @@ class GeneConstraint(TranscriptMetadataModel):
 
     @classmethod
     def get_record_models(cls, records, **kwargs):
-        preferred_ids = set(dict(TranscriptInfo.objects.filter(
-            models.Q(is_mane_select=True) | models.Q(canonical=True),
-            id__in={record['transcript_id'] for record in records},
-        ).order_by('is_mane_select').values_list('gene_id', 'id')).values())
         # add _rank fields
         for field, order in [('mis_z', -1), ('pLI', -1), ('louef', 1)]:
-            rank_field = f'{field}_rank'
-            rank = 0
-            for record in sorted(records, key=lambda record: (
-                record[field] is None, order * (record[field] or 0), record['transcript_id'] in preferred_ids,
-            )):
-                if record['transcript_id'] in preferred_ids:
-                    record[rank_field] = rank
-                    rank += 1
-                else:
-                    record[rank_field] = None if record[field] is None else rank
+            for i, record in enumerate(sorted(records, key=lambda record: (record[field] is None, order * (record[field] or 0)))):
+                record['{}_rank'.format(field)] = i
         return super().get_record_models(records, **kwargs)
 
 

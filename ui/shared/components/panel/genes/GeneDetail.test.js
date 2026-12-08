@@ -42,11 +42,11 @@ test('constraint stats name gnomAD v4.1.2 and link to its constraint help', () =
   const wrapper = mountGeneDetail(MISSENSE_CONSTRAINED_GENE)
   const text = wrapper.text().replace(/\s+/g, ' ')
 
-  expect(text).toContain('z-score: 4.137 (ranked 1349 most constrained out of 20076 genes under study)')
-  expect(text).toContain('louef: 0.8198 (ranked 7627 most intolerant of LoF mutations out of 20076 genes under study)')
-  expect(text).toContain('pLI-score: 0.7190 (ranked 4060 most intolerant of LoF mutations out of 20076 genes under study)')
+  expect(text).toContain('z-score: 4.137 (ranked 1349 most constrained out of 106646 transcripts under study)')
+  expect(text).toContain('louef: 0.8198 (ranked 7627 most intolerant of LoF mutations out of 106646 transcripts under study)')
+  expect(text).toContain('pLI-score: 0.7190 (ranked 4060 most intolerant of LoF mutations out of 106646 transcripts under study)')
   expect(text).not.toContain('z-score: 5.200')
-  expect(text).toContain('genes under study)NOTE: Missense')
+  expect(text).toContain('transcripts under study)NOTE: Missense')
   expect(text).toContain('NOTE: Missense constraint measures the depletion of missense variants observed in a gene')
   expect(text).toContain('observed in the gnomAD v4.1.2 data')
   expect(wrapper.find('a[href="https://gnomad.broadinstitute.org/help/constraint"]').map(link => link.text())).toEqual(
@@ -69,7 +69,7 @@ test('constraint stats name gnomAD v4.1.2 and link to its constraint help', () =
 test('constraint stats fall back to the canonical transcript when there is no MANE Select transcript', () => {
   const text = mountGeneDetail(LOF_CONSTRAINED_GENE).text().replace(/\s+/g, ' ')
 
-  expect(text).toContain('louef: 0.3995 (ranked 2225 most intolerant of LoF mutations out of 20076 genes under study)')
+  expect(text).toContain('louef: 0.3995 (ranked 2225 most intolerant of LoF mutations out of 106646 transcripts under study)')
 })
 
 test('constraint stat rows have a help popup saying which transcript the stats are from', () => {

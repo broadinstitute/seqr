@@ -241,7 +241,7 @@ export const CONSTRAINT_TRANSCRIPTS_BY_ID = {
     isManeSelect: false,
     canonical: false,
     constraints: {
-      misZ: 3.5, misZRank: 3200, louef: null, louefRank: null, pli: null, pliRank: null, totalGenes: 20076,
+      misZ: 3.5, misZRank: 3200, louef: null, louefRank: 81724, pli: null, pliRank: 81724, totalTranscripts: 106646,
     },
   },
   ENST00000611883: {
@@ -250,7 +250,7 @@ export const CONSTRAINT_TRANSCRIPTS_BY_ID = {
     isManeSelect: false,
     canonical: false,
     constraints: {
-      misZ: 0.78047, misZRank: 9990, louef: 0.3995, louefRank: 2224, pli: 0.99948, pliRank: 2444, totalGenes: 20076,
+      misZ: 0.78047, misZRank: 9990, louef: 0.3995, louefRank: 2224, pli: 0.99948, pliRank: 2444, totalTranscripts: 106646,
     },
   },
   ENST00000641515: {
@@ -259,7 +259,7 @@ export const CONSTRAINT_TRANSCRIPTS_BY_ID = {
     isManeSelect: true,
     canonical: true,
     constraints: {
-      misZ: 4.1371, misZRank: 1348, louef: 0.81976, louefRank: 7626, pli: 0.71899, pliRank: 4059, totalGenes: 20076,
+      misZ: 4.1371, misZRank: 1348, louef: 0.81976, louefRank: 7626, pli: 0.71899, pliRank: 4059, totalTranscripts: 106646,
     },
   },
   ENST00000641999: {
@@ -268,7 +268,7 @@ export const CONSTRAINT_TRANSCRIPTS_BY_ID = {
     isManeSelect: false,
     canonical: true,
     constraints: {
-      misZ: 5.2, misZRank: 812, louef: 0.3, louefRank: 1500, pli: 0.1, pliRank: 8000, totalGenes: 20076,
+      misZ: 5.2, misZRank: 812, louef: 0.3, louefRank: 1500, pli: 0.1, pliRank: 8000, totalTranscripts: 106646,
     },
   },
   ENST00000620225: {
@@ -277,7 +277,7 @@ export const CONSTRAINT_TRANSCRIPTS_BY_ID = {
     isManeSelect: false,
     canonical: true,
     constraints: {
-      misZ: 0.78047, misZRank: 9990, louef: 0.3995, louefRank: 2224, pli: 0.99948, pliRank: 2444, totalGenes: 20076,
+      misZ: 0.78047, misZRank: 9990, louef: 0.3995, louefRank: 2224, pli: 0.99948, pliRank: 2444, totalTranscripts: 106646,
     },
   },
 }

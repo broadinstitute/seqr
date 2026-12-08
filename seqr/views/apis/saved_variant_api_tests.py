@@ -36,7 +36,7 @@ SAVED_VARIANT_RESPONSE_KEYS = {
 CONSTRAINT_TRANSCRIPT = {
     'transcriptId': 'ENST00000258436', 'geneId': 'ENSG00000135953', 'isManeSelect': True, 'canonical': False,
     'constraints': {
-        'louef': 1.606, 'louefRank': 0, 'misZ': -0.7773, 'misZRank': 1, 'pli': 0.00090576, 'pliRank': 1, 'totalGenes': 1,
+        'louef': 1.606, 'louefRank': 0, 'misZ': -0.7773, 'misZRank': 1, 'pli': 0.00090576, 'pliRank': 1, 'totalTranscripts': 1,
     },
 }
 

@@ -34,7 +34,7 @@ test('missense constraint details show the transcript rank, z-score and constrai
   const wrapper = mount(<GeneDetails gene={MISSENSE_CONSTRAINED_GENE} constraints={MISSENSE_CONSTRAINTS} compact />)
 
   expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
-    'This transcript ranks as the 1,349th most constrained against missense variation among the 20,076 genes evaluated in gnomAD v4.1.2 (Z-score: 4.137).',
+    'This transcript ranks 1349 most constrained out of 106646 transcripts under study (Z-score: 4.137).',
   )
   expect(wrapper.find('a[href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4222185/"]').text()).toEqual('Samocha et al., 2014')
   expect(wrapper.find(GENE_CONSTRAINT_LINK).text()).toEqual('Gene Constraint')
@@ -44,13 +44,13 @@ test('LoF constraint details show for a louef under the gnomAD v4 cutoff of 0.45
   const wrapper = mount(<GeneDetails gene={LOF_CONSTRAINED_GENE} constraints={LOF_CONSTRAINTS} compact />)
 
   expect(wrapper.text().replace(/\s+/g, ' ')).toContain(
-    'This transcript ranks as the 2,225th most constrained against loss-of-function (LoF) mutations by LOEUF among the 20,076 genes evaluated in gnomAD v4.1.2 (LOEUF: 0.3995; pLI: 0.9995) [Karczewski et al., 2020].',
+    'This transcript ranks 2225 most constrained out of 106646 transcripts under study (LOEUF: 0.3995; pLI: 0.9995) [Karczewski et al., 2020].',
   )
   expect(wrapper.find('a[href="https://pubmed.ncbi.nlm.nih.gov/32461654/"]').text().trim()).toEqual('Karczewski et al., 2020')
   expect(wrapper.find(GENE_CONSTRAINT_LINK).text()).toEqual('Gene Constraint')
   expect(renderedText({ ...LOF_CONSTRAINTS, pli: 0 })).toContain('(LOEUF: 0.3995) [Karczewski et al., 2020].')
 
-  expect(renderedText({ ...LOF_CONSTRAINTS, louef: 0.449 })).toContain('by LOEUF')
+  expect(renderedText({ ...LOF_CONSTRAINTS, louef: 0.449 })).toContain('(LOEUF: 0.4490')
   expect(badgeText({ ...LOF_CONSTRAINTS, louef: 0.449 })).toContain('LOF CONSTR')
   expect(renderedText({ ...LOF_CONSTRAINTS, louef: 0.45 })).not.toContain('Loss of Function Constraint')
   expect(badgeText({ ...LOF_CONSTRAINTS, louef: 0.45 })).not.toContain('LOF CONSTR')
@@ -85,15 +85,15 @@ test('variant rows show constraints only for the main gene, from its main transc
 
   const missenseText = detailsText(NON_PREFERRED_TRANSCRIPT_VARIANT)
   expect(missenseText).toContain(
-    'This transcript ranks as the 3,201st most constrained against missense variation among the 20,076 genes evaluated in gnomAD v4.1.2 (Z-score: 3.500).',
+    'This transcript ranks 3201 most constrained out of 106646 transcripts under study (Z-score: 3.500).',
   )
   expect(missenseText).not.toContain('Loss of Function Constraint')
   expect(mainGeneBadges).toContain('MISSENSE CONSTR')
   expect(mainGeneBadges).not.toContain('LOF CONSTR')
 
   const selectedText = detailsText({ ...NON_PREFERRED_TRANSCRIPT_VARIANT, selectedMainTranscriptId: 'ENST00000641515' })
-  expect(selectedText).toContain('This transcript ranks as the 1,349th most constrained')
-  expect(selectedText).not.toContain('3,201st')
+  expect(selectedText).toContain('This transcript ranks 1349 most constrained')
+  expect(selectedText).not.toContain('3201')
 
   const noEntryVariant = {
     ...NON_PREFERRED_TRANSCRIPT_VARIANT,
@@ -116,7 +116,7 @@ test('variant rows show constraints only for the main gene, from its main transc
     </Provider>,
   ).find(BehindModalPopup).map(popup => mount(<div>{popup.prop('content')}</div>).text()).join(' ').replace(/\s+/g, ' ')
   expect(genePopupText.match(/This transcript ranks/g)).toHaveLength(1)
-  expect(genePopupText).toContain('This transcript ranks as the 3,201st most constrained against missense variation')
+  expect(genePopupText).toContain('This transcript ranks 3201 most constrained out of 106646 transcripts')
 })
 
 test('structural variant rows with no main transcript show no constraints', () => {

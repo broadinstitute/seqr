@@ -9,7 +9,6 @@ import { getGenesById, getLocusListsByGuid, getFamiliesByGuid, getTranscriptsByI
 import DataTable from 'shared/components/table/DataTable'
 import { panelAppUrl, moiToMoiInitials } from '../../../utils/panelAppUtils'
 import {
-  GENE_CONSTRAINT_VERSION,
   MISSENSE_THRESHHOLD,
   LOF_THRESHHOLD,
   PANEL_APP_CONFIDENCE_LEVEL_COLORS,
@@ -375,10 +374,6 @@ const PHENOTYPE_GENE_INFO_COLUMNS = [
 
 const HOVER_DATA_TABLE_PROPS = { basic: 'very', compact: 'very', singleLine: true }
 
-const ORDINAL_SUFFIXES = { one: 'st', two: 'nd', few: 'rd', other: 'th' }
-const ORDINAL_RULES = new Intl.PluralRules('en-US', { type: 'ordinal' })
-const formatRank = rank => `${rank.toLocaleString('en-US')}${ORDINAL_SUFFIXES[ORDINAL_RULES.select(rank)]}`
-
 const hasValue = val => val !== null && val !== undefined
 const isLofConstrained = constraints => hasValue(constraints?.louef) && constraints.louef < LOF_THRESHHOLD
 
@@ -393,9 +388,8 @@ const CONSTRAINT_DETAIL_SECTIONS = [
     ),
     detailsDisplay: gene => (
       <span>
-        {`This transcript ranks as the ${formatRank(gene.constraints.misZRank + 1)} most constrained against
-        missense variation among the ${gene.constraints.totalGenes.toLocaleString('en-US')} genes evaluated in
-        ${GENE_CONSTRAINT_VERSION} (Z-score: ${gene.constraints.misZ.toPrecision(4)}).`}
+        {`This transcript ranks ${gene.constraints.misZRank + 1} most constrained out of
+        ${gene.constraints.totalTranscripts} transcripts under study (Z-score: ${gene.constraints.misZ.toPrecision(4)}).`}
         &nbsp;
         {MISSENSE_CONSTRAINT_DESCRIPTION}
         &nbsp;
@@ -414,10 +408,8 @@ const CONSTRAINT_DETAIL_SECTIONS = [
       <List bulleted>
         {isLofConstrained(gene.constraints) && (
           <List.Item>
-            {`This transcript ranks as the ${formatRank(gene.constraints.louefRank + 1)} most constrained
-            against loss-of-function (LoF) mutations by LOEUF among the
-            ${gene.constraints.totalGenes.toLocaleString('en-US')} genes evaluated in ${GENE_CONSTRAINT_VERSION}
-            (LOEUF: ${gene.constraints.louef.toPrecision(4)}`}
+            {`This transcript ranks ${gene.constraints.louefRank + 1} most constrained out of
+            ${gene.constraints.totalTranscripts} transcripts under study (LOEUF: ${gene.constraints.louef.toPrecision(4)}`}
             {gene.constraints.pli ? `; pLI: ${gene.constraints.pli.toPrecision(4)}` : ''}
             ) [
             <a href="https://pubmed.ncbi.nlm.nih.gov/32461654/" target="_blank" rel="noreferrer">
