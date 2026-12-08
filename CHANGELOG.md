@@ -1,6 +1,8 @@
 # _seqr_ Changes
 
 ## dev
+
+## 12/6/26
 * Adds Strict-Transport-Security header to restrict all traffic to HTTPS
 
 ## 11/24/26
