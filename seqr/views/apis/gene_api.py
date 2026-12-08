@@ -11,10 +11,7 @@ from seqr.views.utils.permissions_utils import login_and_policies_required
 @login_and_policies_required
 def genes_info(request):
     gene_ids = request.GET.get('geneIds', '').split(',')
-    return create_json_response({
-        'genesById': get_genes_with_detail(gene_ids, request.user),
-        'transcriptsById': get_transcripts_with_constraints(Q(transcript__gene__gene_id__in=gene_ids)),
-    })
+    return create_json_response({'genesById': get_genes_with_detail(gene_ids, request.user)})
 
 
 @login_and_policies_required

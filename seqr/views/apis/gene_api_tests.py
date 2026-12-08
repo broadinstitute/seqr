@@ -38,9 +38,7 @@ class GeneAPITest(AuthenticationTestCase):
         response = self.client.get('{}?geneIds={},ENSG00000269981,ENSG00000240361,ENSG00000227232,foo'.format(url, GENE_ID))
         self.assertEqual(response.status_code, 200)
 
-        response_json = response.json()
-        self.assertDictEqual(response_json['transcriptsById'], {})
-        genes = response_json['genesById']
+        genes = response.json()['genesById']
         self.assertSetEqual(set(genes.keys()), {GENE_ID, 'ENSG00000269981', 'ENSG00000240361', 'ENSG00000227232'})
         self.assertSetEqual(set(genes[GENE_ID].keys()), GENE_DETAIL_FIELDS)
         self.assertDictEqual(genes[GENE_ID], {
