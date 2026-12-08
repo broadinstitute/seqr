@@ -488,7 +488,7 @@ class GeneConstraint(TranscriptMetadataModel):
         # add _rank fields
         for field, order in [('mis_z', -1), ('pLI', -1), ('louef', 1)]:
             for i, record in enumerate(sorted(records, key=lambda record: (record[field] is None, order * (record[field] or 0)))):
-                record['{}_rank'.format(field)] = i
+                record[f'{field}_rank'] = i
         return super().get_record_models(records, **kwargs)
 
 
