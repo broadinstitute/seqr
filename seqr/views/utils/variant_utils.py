@@ -245,15 +245,12 @@ def _get_variants_reference_data_response(variants, genome_versions, get_family_
     gene_ids = set()
     transcript_ids = set()
     constraint_transcript_ids = set()
-    sv_gene_ids = set()
     for variant in variants:
         if not isinstance(variant, list):
             variant = [variant]
         for var in variant:
             for gene_id, transcripts in var.get('transcripts', {}).items():
                 gene_ids.add(gene_id)
-                if var.get('svType'):
-                    sv_gene_ids.add(gene_id)
                 variant_transcript_ids = [t['transcriptId'] for t in transcripts if t.get('transcriptId')]
                 constraint_transcript_ids.update(variant_transcript_ids)
                 if _requires_transcript_metadata(variant):
@@ -276,8 +273,8 @@ def _get_variants_reference_data_response(variants, genome_versions, get_family_
         )
     } if transcript_ids else {}
     constraint_transcripts = get_transcripts_with_constraints(
-        Q(transcript__transcript_id__in=constraint_transcript_ids) | Q(transcript__gene__gene_id__in=sv_gene_ids),
-    ) if constraint_transcript_ids or sv_gene_ids else {}
+        Q(transcript__transcript_id__in=constraint_transcript_ids),
+    ) if constraint_transcript_ids else {}
     for transcript_id, transcript in constraint_transcripts.items():
         transcripts.setdefault(transcript_id, {}).update(transcript)
     if transcripts:

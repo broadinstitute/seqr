@@ -72,9 +72,9 @@ test('variant rows show constraints only for the main gene, from its main transc
     modal: {},
   })
   const missenseGeneId = MISSENSE_CONSTRAINED_GENE.geneId
-  const detailsText = (variant, geneId = missenseGeneId) => mount(mount(
+  const detailsText = variant => mount(mount(
     <Provider store={store}>
-      <VariantGene geneId={geneId} variant={variant} compact />
+      <VariantGene geneId={missenseGeneId} variant={variant} compact />
     </Provider>,
   ).find(BehindModalPopup).prop('content')).text().replace(/\s+/g, ' ')
   const mainGeneBadges = mount(
@@ -102,10 +102,6 @@ test('variant rows show constraints only for the main gene, from its main transc
   }
   expect(detailsText(noEntryVariant)).toEqual('')
 
-  expect(detailsText(NON_PREFERRED_TRANSCRIPT_VARIANT, LOF_CONSTRAINED_GENE.geneId)).toContain(
-    'This transcript ranks as the 2,225th most constrained against loss-of-function',
-  )
-
   const genesText = mount(
     <Provider store={store}>
       <VariantGenes variant={NON_PREFERRED_TRANSCRIPT_VARIANT} mainGeneId={missenseGeneId} />
@@ -123,7 +119,7 @@ test('variant rows show constraints only for the main gene, from its main transc
   expect(genePopupText).toContain('This transcript ranks as the 3,201st most constrained against missense variation')
 })
 
-test('structural variant rows show the main gene\'s MANE Select, else canonical, transcript constraints', () => {
+test('structural variant rows with no main transcript show no constraints', () => {
   const store = configureStore()({
     ...STATE1,
     genesById: {
@@ -133,49 +129,23 @@ test('structural variant rows show the main gene\'s MANE Select, else canonical,
     transcriptsById: CONSTRAINT_TRANSCRIPTS_BY_ID,
     modal: {},
   })
-  const svText = geneId => mount(mount(
-    <Provider store={store}>
-      <VariantGene geneId={geneId} variant={SV_VARIANT_WITH_CONSTRAINED_GENES} compact />
-    </Provider>,
-  ).find(BehindModalPopup).prop('content')).text().replace(/\s+/g, ' ')
-
-  const missenseText = svText(MISSENSE_CONSTRAINED_GENE.geneId)
-  expect(missenseText).toContain(
-    'This transcript ranks as the 1,349th most constrained against missense variation among the 20,076 genes evaluated in gnomAD v4.1.2 (Z-score: 4.137).',
-  )
-  expect(missenseText).not.toContain('813th')
-  expect(svText(LOF_CONSTRAINED_GENE.geneId)).toContain(
-    'This transcript ranks as the 2,225th most constrained against loss-of-function',
-  )
-
-  const genesText = mount(
-    <Provider store={store}>
-      <VariantGenes variant={SV_VARIANT_WITH_CONSTRAINED_GENES} />
-    </Provider>,
-  ).text()
-  expect(genesText).toContain('PCGF2')
-  expect(genesText).not.toContain('CONSTR')
-})
-
-test('a single gene structural variant row shows that gene\'s MANE Select transcript constraints', () => {
-  const store = configureStore()({
-    ...STATE1,
-    genesById: { [LOF_CONSTRAINED_GENE.geneId]: LOF_CONSTRAINED_GENE },
-    transcriptsById: CONSTRAINT_TRANSCRIPTS_BY_ID,
-    modal: {},
-  })
-  const variant = {
-    variantId: 'batch_123_DUP',
-    svType: 'DUP',
-    familyGuids: [],
+  const singleGeneVariant = {
+    ...SV_VARIANT_WITH_CONSTRAINED_GENES,
     transcripts: { [LOF_CONSTRAINED_GENE.geneId]: [{ geneId: LOF_CONSTRAINED_GENE.geneId, majorConsequence: 'LOF' }] },
   }
-
-  const genesText = mount(
+  const genesText = variant => mount(
     <Provider store={store}>
       <VariantGenes variant={variant} />
     </Provider>,
   ).text()
-  expect(genesText).toContain('PCGF2')
-  expect(genesText).toContain('LOF CONSTR')
+
+  expect(mount(
+    <Provider store={store}>
+      <VariantGene geneId={LOF_CONSTRAINED_GENE.geneId} variant={singleGeneVariant} compact showInlineDetails />
+    </Provider>,
+  ).text()).not.toContain('CONSTR')
+  expect(genesText(SV_VARIANT_WITH_CONSTRAINED_GENES)).toContain('PCGF2')
+  expect(genesText(SV_VARIANT_WITH_CONSTRAINED_GENES)).not.toContain('CONSTR')
+  expect(genesText(singleGeneVariant)).toContain('PCGF2')
+  expect(genesText(singleGeneVariant)).not.toContain('CONSTR')
 })

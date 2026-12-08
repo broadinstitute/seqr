@@ -615,17 +615,6 @@ const getGeneConsequence = (geneId, variant) => {
     (geneTranscripts[0].majorConsequence || '').replace(/_/g, ' ')
 }
 
-const getConstraintTranscriptId = (transcriptsById, variant, geneId) => {
-  const mainTranscript = getVariantMainTranscript(variant)
-  if (mainTranscript.transcriptId && mainTranscript.geneId === geneId) {
-    return mainTranscript.transcriptId
-  }
-  const geneTranscripts = Object.values(transcriptsById).filter(
-    transcript => transcript.geneId === geneId && (transcript.isManeSelect || transcript.canonical),
-  )
-  return (geneTranscripts.find(({ isManeSelect }) => isManeSelect) || geneTranscripts[0])?.transcriptId
-}
-
 export const BaseVariantGene = React.memo(({
   geneId, gene, variant, compact, showInlineDetails, compoundHetToggle, tpmGenes, individualGeneData, geneModalId,
   noExpand, geneSearchFamily, hideLocusLists, transcriptsById,
@@ -637,7 +626,7 @@ export const BaseVariantGene = React.memo(({
   }
 
   const compactDetails = compact && !showInlineDetails
-  const constraintTranscriptId = transcriptsById && getConstraintTranscriptId(transcriptsById, variant, geneId)
+  const constraintTranscriptId = transcriptsById && getVariantMainTranscript(variant).transcriptId
 
   const geneDetails = (
     <GeneDetails
@@ -781,7 +770,6 @@ class VariantGenes extends React.PureComponent {
     const { showAll } = this.state
     const geneIds = Object.keys(variant.transcripts || {}).filter(geneId => geneId !== 'null')
     const genes = geneIds.map(geneId => genesById[geneId]).filter(gene => gene)
-    const constraintGeneId = mainGeneId || (variant.svType && geneIds.length === 1 ? geneIds[0] : null)
 
     const geneSearchLink = !mainGeneId && geneIds.length > 0 &&
       <GeneSearchLinkWithPopup location={geneIds.join(',')} familyGuids={variant.familyGuids} padding="10px 0" />
@@ -799,7 +787,7 @@ class VariantGenes extends React.PureComponent {
               variant={variant}
               individualGeneData={individualGeneData}
               tpmGenes={tpmGenes}
-              transcriptsById={gene.geneId === constraintGeneId ? transcriptsById : null}
+              transcriptsById={gene.geneId === mainGeneId ? transcriptsById : null}
               showInlineDetails={!mainGeneId}
               compact
             />
