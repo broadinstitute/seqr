@@ -602,6 +602,10 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
             **COMP_HET_ALL_PASS_FILTERS, locus={'rawItems': 'chrX:1-100000000'},
         )
 
+        Individual.objects.filter(guid='I000004_hg00731').update(affected='N')
+        self._assert_expected_search([], inheritance_mode=inheritance_mode, **ALL_SNV_INDEL_PASS_FILTERS)
+        Individual.objects.filter(guid='I000004_hg00731').update(affected='A')
+
         inheritance_mode = 'recessive'
         self._assert_expected_search(
                 [PROJECT_2_VARIANT1, VARIANT2, [VARIANT3, VARIANT4], MITO_VARIANT3], inheritance_mode=inheritance_mode, gene_counts={
