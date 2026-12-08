@@ -52,7 +52,7 @@ def run_command(cmd: list[str]):
         raise
 
 
-def sv_collapse(df, *, type_params, keep='first', samples=None):
+def sv_collapse(df, type_params, keep='first', samples=None):
     is_sizeless = df['SVTYPE'].isin(['BND', 'CTX'])
     is_sizeless |= (df['SVTYPE'] == 'INS') & df['SVLEN'].isna()
     df['QUAL'] = df['QUAL'].astype(int)
