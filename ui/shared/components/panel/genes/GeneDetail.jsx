@@ -83,8 +83,6 @@ const textWithLinks = (text) => {
 
 export const getOtherGeneNames = gene => (gene.geneNames || '').split(';').filter(name => name !== gene.geneSymbol)
 
-const hasRank = rank => rank !== null && rank !== undefined
-
 const ScoreDetails = ({ scores, fields, note, rankDescription }) => {
   const fieldsToShow = fields.map(({ field, ...config }) => (
     { value: (scores || {})[field], ...config }
@@ -93,7 +91,7 @@ const ScoreDetails = ({ scores, fields, note, rankDescription }) => {
     <div>
       {fieldsToShow.map(({ value, label, rankField }) => value && (
         <span key={label}>
-          {`${label}: ${value.toPrecision(4)} ${rankField && hasRank(scores[rankField]) ?
+          {`${label}: ${value.toPrecision(4)} ${rankField ?
             `(ranked ${scores[rankField] + 1} most ${rankDescription} out of ${scores.totalGenes} genes under study)` : ''}`}
           <br />
         </span>
