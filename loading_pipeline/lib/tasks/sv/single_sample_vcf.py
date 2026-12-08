@@ -192,6 +192,8 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         'CPX_TYPE': ('1', 'String'),
         'END2': ('1', 'Integer'),
         'POS2': ('1', 'Integer'),
+        'LEFT_SVINSLEN': ('1', 'Integer'),
+        'RIGHT_SVINSLEN': ('1', 'Integer'),
     }
 
     FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
@@ -217,6 +219,10 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
     def process_vcf_df(self, df: pd.DataFrame) -> pd.DataFrame:
         df.loc[df['SVTYPE'] == 'INS', 'END'] = df['POS']
+        if 'LEFT_SVINSSEQ' in df:
+            df['LEFT_SVINSLEN'] = df['LEFT_SVINSSEQ'].str.len()
+        if 'RIGHT_SVINSSEQ' in df:
+            df['RIGHT_SVINSLEN'] = df['RIGHT_SVINSSEQ'].str.len()
         df = self._resolve_breakends(df)
         df['REF'] = 'N'
         df['ALT'] = '<' + df['SVTYPE'] + '>'
