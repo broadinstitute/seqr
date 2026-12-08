@@ -92,12 +92,15 @@ def sv_collapse(df, *, type_params, keep='first', samples=None):
         dropna=False,
     ):
         collapse = _collapse_ins_group if svtype == 'INS' else _collapse_group
+        match_and_score = (
+            _bnd_match_and_score if svtype in BREAKEND_TYPES else _match_and_score
+        )
         for group in _groups(rows, svtype, **type_params[svtype]):
             next_cluster_id = collapse(
                 df,
                 group,
                 next_cluster_id,
-                svtype,
+                match_and_score,
                 keep,
                 one_call_per_sample,
                 **type_params[svtype],
@@ -154,7 +157,7 @@ def _bnd_within_window(positions, ci, base_idx):
     return lo.clip(lower=lo.iat[base_idx]) < hi.clip(upper=hi.iat[base_idx])
 
 
-def _bnd_match_and_score(candidates, base_idx):
+def _bnd_match_and_score(candidates, base_idx, **_):
     ci = candidates.reindex(columns=['CIPOS', 'CIEND']).astype('string')
     cipos = ci['CIPOS'].str.split(',').str[1].astype(float).abs().fillna(0)
     ciend = ci['CIEND'].str.split(',').str[1].astype(float).abs().fillna(0)
@@ -171,15 +174,24 @@ def _bnd_match_and_score(candidates, base_idx):
     return is_match, score
 
 
-def _match_and_score(candidates, base_idx, svtype, sizesim, refdist, pctovl):
+def _match_and_score(
+    candidates,
+    base_idx,
+    sizesim,
+    refdist=DEFAULT_REFDIST,
+    pctovl=DEFAULT_PCTOVL,
+    get_coords=None,
+):
     base = candidates.iloc[base_idx]
-    half_size = candidates['SVLEN'] // 2 if svtype == 'INS' else 0
-    inflated_start = candidates['POS'] - half_size
-    inflated_end = candidates['END'] + half_size + 1
-    overlap = inflated_end.clip(upper=inflated_end.iat[base_idx])
-    overlap -= inflated_start.clip(lower=inflated_start.iat[base_idx])
-    longest = (inflated_end - inflated_start).clip(
-        lower=inflated_end.iat[base_idx] - inflated_start.iat[base_idx],
+    start, end = (
+        get_coords(candidates)
+        if get_coords
+        else (candidates['POS'], candidates['END'] + 1)
+    )
+    overlap = end.clip(upper=end.iat[base_idx])
+    overlap -= start.clip(lower=start.iat[base_idx])
+    longest = (end - start).clip(
+        lower=end.iat[base_idx] - start.iat[base_idx],
     )
     recovl = (overlap / longest).where(overlap > 0, 0)
     is_match = (
@@ -202,13 +214,11 @@ def _collapse_group(
     df,
     group,
     next_cluster_id,
-    svtype,
+    match_and_score,
     keep,
     one_call_per_sample,
-    unsized=False,
-    refdist=DEFAULT_REFDIST,
     pctsize=DEFAULT_PCTSIZE,
-    pctovl=DEFAULT_PCTOVL,
+    **params,
 ):
     sort_columns, ascending = _get_sort(keep)
     candidates = group.sort_values(
@@ -228,26 +238,12 @@ def _collapse_group(
             continue
         base = candidates.iloc[base_idx]
         sizesim = _sizesim(candidates, base_idx)
-        if svtype in BREAKEND_TYPES:
-            is_match, score = _bnd_match_and_score(candidates, base_idx)
-        elif unsized:
-            is_match = (
-                candidates['POS'] - candidates['POS'].iat[base_idx]
-            ).abs() <= refdist
-            has_end = (
-                candidates[['LEFT_SVINSLEN', 'RIGHT_SVINSLEN']].astype(float)
-                >= MIN_INS_END_LENGTH
-            )
-            score = (has_end & has_end.iloc[base_idx]).any(axis=1).astype(int)
-        else:
-            is_match, score = _match_and_score(
-                candidates,
-                base_idx,
-                svtype,
-                sizesim,
-                refdist,
-                pctovl,
-            )
+        is_match, score = match_and_score(
+            candidates,
+            base_idx,
+            sizesim=sizesim,
+            **params,
+        )
 
         matches = []
         for checks in (
@@ -288,10 +284,10 @@ def _collapse_unsized_to_sized_ins(
     df,
     rows,
     next_cluster_id,
-    svtype,
     keep,
     one_call_per_sample,
     refdist=DEFAULT_REFDIST,
+    **_,
 ):
     sized = rows[rows['SVLEN'].notna()]
     sort_columns, ascending = _get_sort(keep)
@@ -342,20 +338,36 @@ def _collapse_unsized_to_sized_ins(
     return next_cluster_id + len(new_clusters)
 
 
+def _get_inflated_ins_coords(candidates):
+    half_size = candidates['SVLEN'] // 2
+    return candidates['POS'] - half_size, candidates['END'] + half_size + 1
+
+
+def _unsized_ins_match_and_score(candidates, base_idx, refdist=DEFAULT_REFDIST, **_):
+    is_match = (candidates['POS'] - candidates['POS'].iat[base_idx]).abs() <= refdist
+    has_end = (
+        candidates[['LEFT_SVINSLEN', 'RIGHT_SVINSLEN']].astype(float)
+        >= MIN_INS_END_LENGTH
+    )
+    score = (has_end & has_end.iloc[base_idx]).any(axis=1).astype(int)
+    return is_match, score
+
+
 def _collapse_ins_group(
     df,
     group,
     next_cluster_id,
+    match_and_score,
     *args,
-    refdist=DEFAULT_REFDIST,
     **kwargs,
 ):
     next_cluster_id = _collapse_group(
         df,
         group[group['SVLEN'].notna()],
         next_cluster_id,
+        match_and_score,
         *args,
-        refdist=refdist,
+        get_coords=_get_inflated_ins_coords,
         **kwargs,
     )
 
@@ -364,16 +376,15 @@ def _collapse_ins_group(
         df.loc[group.index],
         next_cluster_id,
         *args,
-        refdist=refdist,
+        **kwargs,
     )
 
     return _collapse_group(
         df,
         group[group['SVLEN'].isna() & df.loc[group.index, 'cluster_id'].isna()],
         next_cluster_id,
+        _unsized_ins_match_and_score,
         *args,
-        unsized=True,
-        refdist=refdist,
         **kwargs,
     )
 
