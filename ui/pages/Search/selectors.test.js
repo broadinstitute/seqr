@@ -1,5 +1,8 @@
 import { getProjectDatasetTypes } from 'redux/selectors'
-import { getIntitialSearch, getLocusListOptions, getDatasetTypes, getSearchGeneBreakdownValues } from './selectors'
+import { VARIANT } from 'shared/components/panel/fixtures'
+import {
+  getIntitialSearch, getLocusListOptions, getDatasetTypes, getSearchGeneBreakdownValues, getDisplayVariants,
+} from './selectors'
 
 import {
   STATE,
@@ -76,4 +79,32 @@ test('getSearchGeneBreakdownValues', () => {
     geneId: GENE_ID,
     geneSymbol: 'OR2M3',
   }])
+})
+
+test('getDisplayVariants', () => {
+  const multiFamilyVariant = { ...VARIANT, familyGuids: [FAMILY_GUID, 'F011653_2'] }
+  const compHetVariant = { ...VARIANT, variantId: '1-248367300-G-A' }
+  const state = {
+    ...STATE,
+    searchedVariants: [
+      [
+        { variantId: VARIANT.variantId, familyGuids: [FAMILY_GUID] },
+        { variantId: compHetVariant.variantId, familyGuids: [FAMILY_GUID] },
+      ],
+      { variantId: VARIANT.variantId, familyGuids: ['F011653_2'] },
+    ],
+    variantsById: { [VARIANT.variantId]: multiFamilyVariant, [compHetVariant.variantId]: compHetVariant },
+  }
+
+  const expectedVariants = [
+    [{ ...multiFamilyVariant, familyGuids: [FAMILY_GUID] }, compHetVariant],
+    { ...multiFamilyVariant, familyGuids: ['F011653_2'] },
+  ]
+  expect(getDisplayVariants(state)).toEqual(expectedVariants)
+  expect(getDisplayVariants({ ...state, flattenCompoundHet: { [GENE_ID]: true } })).toEqual(
+    [multiFamilyVariant, compHetVariant],
+  )
+  expect(getDisplayVariants({ ...state, flattenCompoundHet: { all: true } })).toEqual(
+    [multiFamilyVariant, compHetVariant],
+  )
 })

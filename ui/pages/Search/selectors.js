@@ -27,7 +27,7 @@ export const getSavedSearchesByGuid = state => state.savedSearchesByGuid
 export const getSavedSearchesIsLoading = state => state.savedSearchesLoading.isLoading
 export const getSavedSearchesLoadingError = state => state.savedSearchesLoading.errorMessage
 export const getFlattenCompoundHet = state => state.flattenCompoundHet
-const getSearchedVariantIds = state => state.searchedVariantIds
+const getSearchedVariants = state => state.searchedVariants
 export const getSearchedVariantsIsLoading = state => state.searchedVariantsLoading.isLoading
 export const getSearchedVariantsErrorMessage = state => state.searchedVariantsLoading.errorMessage
 export const getSearchGeneBreakdown = state => state.searchGeneBreakdown
@@ -245,22 +245,29 @@ export const getAnalysisGroupOptions = createSelector(
   }).map(group => ({ value: group.analysisGroupGuid, text: group.name, icon: group.criteria ? 'sync' : null })),
 )
 
+const isSameVariant = (a, b) => !Array.isArray(a) && !Array.isArray(b) && a.variantId === b.variantId
+
 export const getDisplayVariants = createSelector(
   getFlattenCompoundHet,
-  getSearchedVariantIds,
+  getSearchedVariants,
   getVariantsById,
-  (flattenCompoundHet, searchedVariantIds, variantsById) => {
-    const searchedVariants = (searchedVariantIds || []).map(
-      variantId => (Array.isArray(variantId) ? variantId.map(vId => variantsById[vId]) : variantsById[variantId]),
+  (flattenCompoundHet, searchedVariants, variantsById) => {
+    const getVariant = variant => ({ ...variantsById[variant.variantId], ...variant })
+    const displayVariants = (searchedVariants || []).map(
+      variant => (Array.isArray(variant) ? variant.map(getVariant) : getVariant(variant)),
     )
     const shouldFlatten = Object.values(flattenCompoundHet || {}).some(val => val)
     if (!shouldFlatten) {
-      return searchedVariants || []
+      return displayVariants
     }
-    const flattened = flattenCompoundHet.all ? searchedVariants.flat() : searchedVariants.reduce((acc, variant) => (
+    const flattened = flattenCompoundHet.all ? displayVariants.flat() : displayVariants.reduce((acc, variant) => (
       (Array.isArray(variant) && flattenCompoundHet[compHetGene(variant)]) ? [...acc, ...variant] : [...acc, variant]
     ), [])
-    return uniqWith(flattened, (a, b) => !Array.isArray(a) && !Array.isArray(b) && a.variantId === b.variantId)
+    return uniqWith(flattened, isSameVariant).map((variant) => {
+      const duplicates = flattened.filter(v => isSameVariant(v, variant))
+      return duplicates.length > 1 ?
+        { ...variant, familyGuids: [...new Set(duplicates.flatMap(v => v.familyGuids))].sort() } : variant
+    })
   },
 )
 
