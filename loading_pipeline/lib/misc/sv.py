@@ -81,6 +81,7 @@ def sv_collapse(df, type_params, keep='first', samples=None):
         )
 
     df['cluster_id'] = None
+    df['kept'] = None
     next_cluster_id = 0
     to_cluster = df[
         df['SVTYPE'].isin(list(type_params))
@@ -174,15 +175,33 @@ def _bnd_match_and_score(candidates, base_idx, **_):
     return is_match, score
 
 
+def _is_match(
+    candidates,
+    base_idx,
+    recovl,
+    refdist=DEFAULT_REFDIST,
+    pctovl=DEFAULT_PCTOVL,
+    maxdist=None,
+):
+    base = candidates.iloc[base_idx]
+    is_match = (
+        candidates['POS'].clip(lower=base['POS'] - refdist)
+        < candidates['END'].clip(upper=base['END'] + refdist) + 1
+    ) & (recovl >= pctovl)
+    if maxdist is not None:
+        is_match &= (candidates['POS'] - base['POS']).abs().le(maxdist) & (
+            candidates['END'] - base['END']
+        ).abs().le(maxdist)
+    return is_match
+
+
 def _match_and_score(
     candidates,
     base_idx,
     sizesim,
-    refdist=DEFAULT_REFDIST,
-    pctovl=DEFAULT_PCTOVL,
     get_coords=None,
+    **params,
 ):
-    base = candidates.iloc[base_idx]
     start, end = (
         get_coords(candidates)
         if get_coords
@@ -194,10 +213,7 @@ def _match_and_score(
         lower=end.iat[base_idx] - start.iat[base_idx],
     )
     recovl = (overlap / longest).where(overlap > 0, 0)
-    is_match = (
-        candidates['POS'].clip(lower=base['POS'] - refdist)
-        < candidates['END'].clip(upper=base['END'] + refdist) + 1
-    ) & (recovl >= pctovl)
+    is_match = _is_match(candidates, base_idx, recovl, **params)
     return is_match, sizesim + recovl
 
 
@@ -297,6 +313,7 @@ def _collapse_group(
             labels = candidates['label'].iloc[matches]
             base_label = candidates.iloc[base_idx]['label']
             df.loc[[base_label, *labels], 'cluster_id'] = next_cluster_id
+            df.loc[base_label, 'kept'] = True
             next_cluster_id += 1
     return next_cluster_id
 
@@ -305,15 +322,11 @@ def _collapse_unsized_to_sized_ins(
     df,
     rows,
     next_cluster_id,
-    keep,
     one_call_per_sample,
     refdist=DEFAULT_REFDIST,
     **_,
 ):
-    sized = rows[rows['SVLEN'].notna()]
-    sort_columns, ascending = _get_sort(keep)
-    kept = sized.sort_values(sort_columns, ascending=ascending, kind='stable')
-    kept = kept[kept['cluster_id'].isna() | ~kept['cluster_id'].duplicated()]
+    kept = rows[rows['SVLEN'].notna() & (rows['cluster_id'].isna() | rows['kept'])]
 
     pairs = (
         rows[rows['SVLEN'].isna()]
@@ -356,6 +369,7 @@ def _collapse_unsized_to_sized_ins(
     )
     kept_labels = pairs.set_index('label')['kept_label']
     df.loc[kept_labels.index, 'cluster_id'] = kept_labels.map(df['cluster_id'])
+    df.loc[new_clusters, 'kept'] = True
     return next_cluster_id + len(new_clusters)
 
 
@@ -379,6 +393,7 @@ def _collapse_ins_group(
     group,
     next_cluster_id,
     match_and_score,
+    keep,
     *args,
     **kwargs,
 ):
@@ -387,6 +402,7 @@ def _collapse_ins_group(
         group[group['SVLEN'].notna()],
         next_cluster_id,
         match_and_score,
+        keep,
         *args,
         get_coords=_get_inflated_ins_coords,
         **kwargs,
@@ -405,6 +421,7 @@ def _collapse_ins_group(
         group[group['SVLEN'].isna() & df.loc[group.index, 'cluster_id'].isna()],
         next_cluster_id,
         _unsized_ins_match_and_score,
+        keep,
         *args,
         **kwargs,
     )

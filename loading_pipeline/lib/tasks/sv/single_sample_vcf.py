@@ -6,6 +6,7 @@ import luigi.format
 import pandas as pd
 
 from loading_pipeline.lib.core import ReferenceGenome
+from loading_pipeline.lib.misc.sv import sv_collapse
 from loading_pipeline.lib.tasks.base.base_vcf import (
     BaseVCFTask,
 )
@@ -15,6 +16,11 @@ CONTIGS = list(ReferenceGenome.GRCh38.contig_recoding().values())
 
 PAR1_END = 2781479
 PAR2_START = 155701383
+
+SAME_SAMPLE_DUPLICATE_PARAMS = {
+    svtype: {'pctsize': 0.9, 'pctovl': 0.8, 'refdist': 10, 'maxdist': 10}
+    for svtype in ('DEL', 'DUP', 'INV', 'INS')
+}
 
 
 class SingleSampleVCFTask(BaseVCFTask):
@@ -226,6 +232,10 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         df = self._resolve_breakends(df)
         df['REF'] = 'N'
         df['ALT'] = '<' + df['SVTYPE'] + '>'
+
+        df = sv_collapse(df, SAME_SAMPLE_DUPLICATE_PARAMS, keep='maxqual')
+        df = df[df['cluster_id'].isna() | df['kept']]
+
         return super().process_vcf_df(df)
 
     @classmethod
