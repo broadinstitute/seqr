@@ -61,17 +61,16 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             ),
         ]
 
+    def localize_inputs(self):
+        pass
+
     def create_data_frame(self) -> pd.DataFrame:
-        # Identify new variants.
-        filtered_target = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(
-            ['view', '-G', '-i', 'GT[0]="mis" && INFO/MatchId="."'],
-            filtered_target,
-            self.input()[0][:1],
-            output_type='v',
-        )
-        df = self.import_vcf(filtered_target)
+        df = self._read_parquet(self.input()[0])
         original_columns = df.columns
+
+        # Identify new variants.
+        existing_cluster_ids = df.loc[df['sample_id'].eq('seqr_existing'), 'cluster_id'].dropna()
+        df = df[df['cluster_id'].isna() | ~df['cluster_id'].isin(existing_cluster_ids)]
 
         # Annotate gene consequences
         invalid_sv_types = df['SVTYPE'][~df['SVTYPE'].isin(SV_TYPES)]

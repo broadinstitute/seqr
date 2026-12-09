@@ -19,12 +19,15 @@ class BaseWriteParquetFromVcfTask(BaseVCFTask):
     def output_dir(self) -> str:
         return ''
 
-    def run(self) -> None:
+    def localize_inputs(self):
         targets = (
             self.input()[0] if isinstance(self.input()[0], list) else [self.input()[0]]
         )
         for target in targets:
             target.localize()
+
+    def run(self) -> None:
+        self.localize_inputs()
 
         df = self.create_data_frame()
 
