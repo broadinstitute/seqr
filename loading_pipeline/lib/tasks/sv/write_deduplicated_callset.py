@@ -9,7 +9,9 @@ import pandas as pd
 from loading_pipeline.lib.misc.sv import sv_collapse
 from loading_pipeline.lib.paths import runs_path
 from loading_pipeline.lib.tasks.base.base_loading_run_params import BaseLoadingRunParams
-from loading_pipeline.lib.tasks.base.base_vcf import BaseVCFTask
+from loading_pipeline.lib.tasks.base.base_write_parquet_from_vcf import (
+    BaseWriteParquetFromVcfTask,
+)
 from loading_pipeline.lib.tasks.sv.write_combined_vcf import (
     WriteCombinedSvVcf,
 )
@@ -32,7 +34,7 @@ TRUVARI_PARAMS = {
 
 
 @luigi.util.inherits(BaseLoadingRunParams)
-class WriteDeduplicatedSvVcfTask(BaseVCFTask):
+class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
     OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['concat', '-a']
 
     def complete(self) -> bool:

@@ -15,8 +15,8 @@ from loading_pipeline.lib.tasks.base.base_loading_run_params import (
 from loading_pipeline.lib.tasks.base.base_write_parquet_from_vcf import (
     BaseWriteParquetFromVcfTask,
 )
-from loading_pipeline.lib.tasks.sv.write_deduplicated_vcf import (
-    WriteDeduplicatedSvVcfTask,
+from loading_pipeline.lib.tasks.sv.write_deduplicated_callset import (
+    WriteDeduplicatedSvParquetTask,
 )
 from loading_pipeline.lib.tasks.sv.write_metadata_for_run import (
     WriteMetadataForSvRunTask,
@@ -52,7 +52,7 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
 
     def requires(self) -> list[luigi.Task]:
         return [
-            self.clone(WriteDeduplicatedSvVcfTask),
+            self.clone(WriteDeduplicatedSvParquetTask),
             self.clone(WriteMetadataForSvRunTask),
         ]
 

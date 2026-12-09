@@ -25,8 +25,8 @@ from loading_pipeline.lib.tasks.base.base_write_parquet_from_vcf import (
 from loading_pipeline.lib.tasks.reference_data.updated_reference_dataset_parquet import (
     UpdatedReferenceDatasetParquetNoHailTask,
 )
-from loading_pipeline.lib.tasks.sv.write_deduplicated_vcf import (
-    WriteDeduplicatedSvVcfTask,
+from loading_pipeline.lib.tasks.sv.write_deduplicated_callset import (
+    WriteDeduplicatedSvParquetTask,
 )
 
 
@@ -43,7 +43,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
 
     def requires(self) -> list[luigi.Task]:
         return [
-            self.clone(WriteDeduplicatedSvVcfTask),
+            self.clone(WriteDeduplicatedSvParquetTask),
             self.clone(
                 UpdatedReferenceDatasetParquetNoHailTask,
                 reference_dataset=ReferenceDataset.gencode_transcripts,
