@@ -625,7 +625,11 @@ def _get_sample_metadata(individuals, affected_family_only, annotate_affected_ma
             family_guid=F('family__guid'), individual_guid=F('guid'),
         ), distinct=True)
 
-    return individuals.aggregate(**annotations)
+    sample_data = individuals.aggregate(**annotations)
+    if affected_family_only and sample_data.get('samples'):
+        family_guids = set(sample_data['family_guids'])
+        sample_data['samples'] = [s for s in sample_data['samples'] if s['family_guid'] in family_guids]
+    return sample_data
 
 
 def _get_sample_data(families, dataset_type, annotate_affected_males=False, allow_no_samples=False, inheritance_mode=None, inheritance_filter=None, has_location_filter=False):
@@ -650,8 +654,6 @@ def _get_sample_data(families, dataset_type, annotate_affected_males=False, allo
             )
 
     sample_data['num_families'] = len(family_guids)
-    if affected_family_only and sample_data.get('samples'):
-        sample_data['samples'] = [s for s in sample_data['samples'] if s['family_guid'] in family_guids]
     if sample_type:
         sample_data['sample_type_families'] = {sample_type: family_guids}
     else:
