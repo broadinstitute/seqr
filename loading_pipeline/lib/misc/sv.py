@@ -59,15 +59,12 @@ def sv_collapse(df, type_params, keep='first', one_call_per=None):
     df['END'] = df['END'].astype(int)
     df['SVLEN'] = df['SVLEN'].fillna(df['END'] - df['POS'] + 1).astype(int).abs()
     df['SVLEN'] = df['SVLEN'].mask(is_sizeless)
-    for column in ('CPX_TYPE', 'CHR2'):
-        if column not in df:
-            df[column] = None
-    cpx = df[df['SVTYPE'] == 'CPX']
-    if not cpx.empty:
-        df.loc[cpx.index, 'SVLEN'] = (cpx['POS'] - cpx['POS2'].astype(int)).where(
-            cpx['CPX_TYPE'].str.contains('__POS'),
-            (cpx['END2'].astype(int) - cpx['END']).abs(),
-        )
+    if 'CHR2' in df:
+        df['CHR2'] = df['CHR2'].mask(df['CHR2'] == df['#CHROM'])
+    else:
+        df['CHR2'] = None
+    if 'CPX_TYPE' not in df:
+        df['CPX_TYPE'] = None
 
     df['cluster_id'] = None
     df['kept'] = None

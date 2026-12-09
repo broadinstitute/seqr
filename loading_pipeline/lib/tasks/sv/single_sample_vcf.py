@@ -54,7 +54,9 @@ SAME_SAMPLE_DEDUPLICATE_PARAMS = {
     svtype: {'pctsize': 0.9, 'pctovl': 0.8, 'refdist': 10, 'maxdist': 10}
     for svtype in ('DEL', 'DUP', 'INV', 'INS')
 }
-CNV_SV_DEDUPLICATE_PARAMS = {svtype: {'pctsize': 0.5, 'pctovl': 0.5} for svtype in ('DEL', 'DUP')}
+CNV_SV_DEDUPLICATE_PARAMS = {
+    svtype: {'pctsize': 0.5, 'pctovl': 0.5} for svtype in ('DEL', 'DUP')
+}
 
 
 class SingleSampleVCFTask(BaseVCFTask):
@@ -331,10 +333,10 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         )
         events.loc[~same_contig & ~pos_overlaps & ~end_overlaps, 'SVTYPE'] = 'CTX'
 
-        is_insertion = ~is_inversion & (pos_overlaps | end_overlaps)
-        events.loc[is_insertion, 'SVTYPE'] = 'CPX'
+        is_cpx = ~is_inversion & (pos_overlaps | end_overlaps)
+        events.loc[is_cpx, 'SVTYPE'] = 'CPX'
         events['CPX_TYPE'] = None
-        events.loc[is_insertion, 'CPX_TYPE'] = events['CPX_TYPE'].case_when(
+        events.loc[is_cpx, 'CPX_TYPE'] = events['CPX_TYPE'].case_when(
             [
                 (
                     pos_overlaps
@@ -363,9 +365,14 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
             ],
         )
         events.loc[
-            is_insertion & inverted & (events['CPX_TYPE'] != 'dDUP__POS'),
+            is_cpx & inverted & (events['CPX_TYPE'] != 'dDUP__POS'),
             'CPX_TYPE',
         ] += '_INVERTED'
+
+        events.loc[is_cpx & pos_overlaps, 'SVLEN'] = events['POS'] - events['POS2']
+        events.loc[is_cpx & ~pos_overlaps, 'SVLEN'] = (
+            events['END'] - events['END2']
+        ).abs()
 
         return events[events['SVTYPE'] != 'BND']
 

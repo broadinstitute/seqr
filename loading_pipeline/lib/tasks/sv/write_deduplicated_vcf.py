@@ -1,3 +1,4 @@
+import json
 import os
 from typing import ClassVar
 
@@ -84,13 +85,36 @@ class WriteDeduplicatedSvVcfTask(BaseVCFTask):
         with parquet.open() as f:
             df = pd.read_parquet(f)
 
+        df['sample_id'] = EXISTING_SAMPLE_ID
+        df['QUAL'] = 0
         df['SVTYPE'] = df['svType'].str.decode('utf-8')
+        df['ID'] = df['variant_id']
         df['#CHROM'], df['POS'] = self._chrom_pos(df['xpos'])
         df['CHR2'], df['END'] = self._chrom_pos(df['xpos_end'])
-        df['CHR2'] = df['CHR2'].mask(df['CHR2'] == df['#CHROM'])
-        df['ID'] = df['variant_id']
-        df['QUAL'] = 0
-        df['sample_id'] = EXISTING_SAMPLE_ID
+        df['CIPOS'] = '0,' + df['cipos'].str.decode('utf-8')
+        df['CIEND'] = '0,' + df['ciend'].str.decode('utf-8')
+
+        df['svDetail'] = df['svDetail'].map(json.loads, na_action='ignore')
+        df['SVLEN'] = df['svDetail'].str['svLen']
+        df['LEFT_SVINSLEN'] = df['svDetail'].str['leftInsLen']
+        df['RIGHT_SVINSLEN'] = df['svDetail'].str['rightInsLen']
+        df['CPX_TYPE'] = df['svDetail'].str['typeDetail']
+        is_cpx_or_ctx = df['SVTYPE'].isin(['CPX', 'CTX'])
+        df.loc[is_cpx_or_ctx, 'END2'] = df.loc[is_cpx_or_ctx, 'END']
+        cpx_breakpoints = df[df['svDetail'].str['cpxIntervals'].notna()].apply(
+            lambda row: [
+                pos
+                for interval in row['svDetail']['cpxIntervals']
+                for pos in (interval['start'], interval['end'])
+                if pos not in (row['POS'], row['END2'])
+            ],
+            axis=1,
+        )
+        df['POS2'] = cpx_breakpoints.str[0]
+        df.loc[cpx_breakpoints.index, 'END'] = cpx_breakpoints.str[1].fillna(df['END'])
+        breakpoints = df['svDetail'].str['additionalBreakpoints']
+        df[breakpoints.index, 'POS2'] = breakpoints.str[0].str['pos'].fillna(df['POS2'])
+        df[breakpoints.index, 'END'] = breakpoints.str[1].str['pos'].fillna(df['END'])
 
         return df
 
