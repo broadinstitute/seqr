@@ -24,6 +24,7 @@ from loading_pipeline.lib.tasks.sv.write_metadata_for_run import (
 
 CONTIGS_37 = list(ReferenceGenome.GRCh37.contig_recoding().values())
 INFO_ENTRY_FIELDS = {
+    'sampleId': 'sample_id',
     'pos': 'POS',
     'end': 'END',
     'qs': 'QUAL',
@@ -56,15 +57,18 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             self.clone(WriteMetadataForSvRunTask),
         ]
 
+    def localize_inputs(self):
+        pass
+
     def create_data_frame(self) -> pd.DataFrame:
-        matched_target = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(
-            ['view', '-i', 'GT[1-]="alt"'],
-            matched_target,
-            self.input()[0][:1],
-            output_type='v',
-        )
-        df = self.import_vcf(matched_target)
+        parquet = self.input()[0]
+        parquet.format = luigi.format.Nop
+        with parquet.open() as f:
+            df = pd.read_parquet(f)
+
+        existing_id_map = df[df['sample_id'].eq('seqr_existing')].set_index('cluster_id')['ID'].to_dict()
+
+        df = df[df['sample_id'].ne('seqr_existing')]
         if 'CHR2' in df:
             df['CHR2'] = df['CHR2'].fillna(df['#CHROM'])
         else:
@@ -72,25 +76,7 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         if 'END2' in df:
             df['END'] = df['END2'].mask(df['SVTYPE'] == 'INV').fillna(df['END'])
 
-        existing_id_target = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(
-            ['view', '-G', '-i', 'GT[0]="alt" && INFO/MatchId!="."'],
-            existing_id_target,
-            self.input()[0][:1],
-            output_type='v',
-        )
-        id_map_df = self.import_vcf(existing_id_target)
-        id_map = (
-            {}
-            if id_map_df.empty
-            else id_map_df.set_index(['MatchId', 'TRUVARI_FILTER'])['ID'].to_dict()
-        )
-        id_map = (
-            df[df['CollapseId'].notna()]
-            .set_index(['CollapseId', 'TRUVARI_FILTER'])['ID']
-            .to_dict()
-            | id_map
-        )
+        id_map = df[df['cluster_id'].notna()].set_index('cluster_id')['ID'].to_dict() | existing_id_map
 
         with self.input()[1].open() as f:
             metadata_json = json.load(f)
@@ -105,17 +91,24 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             for family_guid in family_guids
         }
 
-        df = self._parsed_sample_df(df, list(sample_id_to_family_guid.keys()))
-        df['family_guid'] = df['sample'].str['sampleId'].map(sample_id_to_family_guid)
+        df['sample'] = df.apply(
+            lambda row: dict([
+                self._format_sample_field(*i) for i in [
+                    *[(k, row.get(field)) for k, field in INFO_ENTRY_FIELDS.items()],
+                    *zip(
+                        row['FORMAT'].lower().split(':'),
+                        row[row['sample_id']].split(':'),
+                        strict=True,
+                    ),
+                ]
+            ]),
+            axis=1,
+        )
+
+        df['family_guid'] = df['sample_id'].map(sample_id_to_family_guid)
         df['sample_pos'] = df['sample'].str.get('pos')
         df['sample_end'] = df['sample'].str.get('end')
-        df['variantId'] = (
-            df[['CollapseId', 'TRUVARI_FILTER']]
-            .apply(tuple, axis=1)
-            .map(id_map)
-            .fillna(df[['MatchId', 'TRUVARI_FILTER']].apply(tuple, axis=1).map(id_map))
-            .fillna(df['ID'])
-        )
+        df['variantId'] = df['cluster_id'].map(id_map).fillna(df['ID'])
 
         df = df.groupby(['variantId', 'family_guid'], as_index=False).agg(
             filters=(
@@ -163,51 +156,6 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         )
 
         return df
-
-    @classmethod
-    def _parsed_sample_df(cls, df: pd.DataFrame, sample_ids: list[str]) -> pd.DataFrame:
-        df['samples'] = df.apply(
-            lambda row: [
-                {
-                    'sampleId': s,
-                    **{k: row.get(field) for k, field in INFO_ENTRY_FIELDS.items()},
-                    **dict(
-                        zip(
-                            row['FORMAT'].lower().split(':'),
-                            row[s].split(':'),
-                            strict=True,
-                        ),
-                    ),
-                }
-                for s in sample_ids
-            ],
-            axis=1,
-        )
-        df['samples'] = df['samples'].map(
-            lambda samples: [s for s in samples if '1' in s['gt']],
-        )
-
-        matched_samples = df.groupby(['MatchId', 'TRUVARI_FILTER'])['samples'].agg(
-            lambda rows: {s['sampleId'] for samples in rows for s in samples},
-        )
-        df['sample'] = df.apply(
-            lambda row: next(
-                (
-                    dict([cls._format_sample_field(*i) for i in s.items()])
-                    for s in row['samples']
-                    if s['sampleId']
-                    not in matched_samples.get(
-                        (row['CollapseId'], row['TRUVARI_FILTER']),
-                        set(),
-                    )
-                ),
-                None,
-            ),
-            axis=1,
-        )
-        df = df[df['sample'].notna()]
-
-        return df.drop(columns=[*sample_ids, 'seqr_existing', 'samples'])
 
     @staticmethod
     def _format_sample_field(field, value):
