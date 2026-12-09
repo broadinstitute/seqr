@@ -61,19 +61,18 @@ class WriteDeduplicatedSvVcfTask(BaseVCFTask):
         sv_input = self.input()[0][0]
         header_line = self.find_vcf_header_line(sv_input, '#CHROM')
         samples = set(header_line.split('FORMAT', 1)[-1].strip().split())
-
         sv_df = self.import_vcf(sv_input)
-        existing_variants_df = self._load_existing_variants_df()
-        df = pd.concat([sv_df, existing_variants_df], ignore_index=True)
-
-        df['sample_id'] = df.apply(
+        sv_df['sample_id'] = sv_df.apply(
             lambda row: next(
                 sample
-                for sample in [EXISTING_SAMPLE_ID, *samples]
+                for sample in samples
                 if '1' in row[sample].split(':')[row['FORMAT'].split(':').index('GT')]
             ),
             axis=1,
         )
+
+        existing_variants_df = self._load_existing_variants_df()
+        df = pd.concat([sv_df, existing_variants_df], ignore_index=True)
         df = sv_collapse(df, TRUVARI_PARAMS, one_call_per='sample_id')
         df = df[df['cluster_id'].notna() | (df['sample_id'] != EXISTING_SAMPLE_ID)]
 
@@ -91,8 +90,7 @@ class WriteDeduplicatedSvVcfTask(BaseVCFTask):
         df['CHR2'] = df['CHR2'].mask(df['CHR2'] == df['#CHROM'])
         df['ID'] = df['variant_id']
         df['QUAL'] = 0
-        df['FORMAT'] = 'GT'
-        df[EXISTING_SAMPLE_ID] = '1/1'
+        df['sample_id'] = EXISTING_SAMPLE_ID
 
         return df
 
