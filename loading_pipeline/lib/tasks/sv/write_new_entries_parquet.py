@@ -66,7 +66,11 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         with parquet.open() as f:
             df = pd.read_parquet(f)
 
-        existing_id_map = df[df['sample_id'].eq('seqr_existing')].set_index('cluster_id')['ID'].to_dict()
+        existing_id_map = (
+            df[df['sample_id'].eq('seqr_existing')]
+            .set_index('cluster_id')['ID']
+            .to_dict()
+        )
 
         df = df[df['sample_id'].ne('seqr_existing')]
         if 'CHR2' in df:
@@ -76,7 +80,10 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         if 'END2' in df:
             df['END'] = df['END2'].mask(df['SVTYPE'] == 'INV').fillna(df['END'])
 
-        id_map = df[df['cluster_id'].notna()].set_index('cluster_id')['ID'].to_dict() | existing_id_map
+        id_map = (
+            df[df['cluster_id'].notna()].set_index('cluster_id')['ID'].to_dict()
+            | existing_id_map
+        )
 
         with self.input()[1].open() as f:
             metadata_json = json.load(f)
@@ -92,16 +99,22 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         }
 
         df['sample'] = df.apply(
-            lambda row: dict([
-                self._format_sample_field(*i) for i in [
-                    *[(k, row.get(field)) for k, field in INFO_ENTRY_FIELDS.items()],
-                    *zip(
-                        row['FORMAT'].lower().split(':'),
-                        row[row['sample_id']].split(':'),
-                        strict=True,
-                    ),
-                ]
-            ]),
+            lambda row: dict(
+                [
+                    self._format_sample_field(*i)
+                    for i in [
+                        *[
+                            (k, row.get(field))
+                            for k, field in INFO_ENTRY_FIELDS.items()
+                        ],
+                        *zip(
+                            row['FORMAT'].lower().split(':'),
+                            row[row['sample_id']].split(':'),
+                            strict=True,
+                        ),
+                    ]
+                ],
+            ),
             axis=1,
         )
 
