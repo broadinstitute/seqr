@@ -171,7 +171,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         self.assertEqual(response.status_code, 200)
         project_families = searched_project_families or project_families
         expected_response = {
-            'searchedVariants': [],
+            'searchedVariantIds': [],
             'variantsById': {},
             'search': {
                 'search': {**search_body, **(response_search or {})},
@@ -182,14 +182,10 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         }
         for variant in results_page or expected_results:
             if isinstance(variant, list):
-                expected_response['searchedVariants'].append([
-                    {field: v[field] for field in ['variantId', 'familyGuids'] if field in v} for v in variant
-                ])
+                expected_response['searchedVariantIds'].append([v['variantId'] for v in variant])
                 expected_response['variantsById'].update({v['variantId']: v for v in variant})
             else:
-                expected_response['searchedVariants'].append(
-                    {field: variant[field] for field in ['variantId', 'familyGuids'] if field in variant}
-                )
+                expected_response['searchedVariantIds'].append(variant['variantId'])
                 expected_response['variantsById'][variant['variantId']] = variant
         if expected_results:
             expected_response.update({
@@ -1617,7 +1613,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), {
-            'searchedVariants': [{'variantId': '21-3343353-GAGA-G', 'familyGuids': ['F000001_1']}],
+            'searchedVariantIds': ['21-3343353-GAGA-G'],
             'variantsById': {'21-3343353-GAGA-G': FAMILY_1_VARIANT},
             'familiesByGuid': {'F000001_1': mock.ANY},
             'projectsByGuid': {'R0001_1kg': mock.ANY},
@@ -2113,9 +2109,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
                 {'selectedGeneId': 'ENSG00000277258', 'selectedTranscript': CACHED_CONSEQUENCES_BY_KEY[2][3]},
                 {'selectedGeneId': 'ENSG00000277258'},
             ], {}, [{'selectedGeneId': 'ENSG00000275023'}, {'selectedGeneId': 'ENSG00000275023'}]],
-            project_families=[*MULTI_PROJECT_PROJECT_FAMILIES, *SV_PROJECT_FAMILIES], additional_response={'variantsById': {
-                v['variantId']: v for v in [MULTI_DATA_TYPE_COMP_HET_VARIANT2, MULTI_PROJECT_GCNV_VARIANT3, GCNV_VARIANT4]
-            }},
+            project_families=[*MULTI_PROJECT_PROJECT_FAMILIES, *SV_PROJECT_FAMILIES],
         )
 
         # Search works with a different number of samples within the family
