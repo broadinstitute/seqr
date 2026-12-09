@@ -125,6 +125,33 @@ def _write_existing_variants_parquet_fixture() -> None:
                 b'DUP',
                 b'INS',
             ],
+            'svDetail': [
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{"svLen": 316}',
+                b'{"cpxIntervals": [{"chrom": "1", "start": 21427106, '
+                b'"end": 21427498, "type": "DUP"}], "typeDetail": "dDUP"}',
+                b'{"leftInsLen": 124, "rightInsLen": 87}',
+                b'{"cpxIntervals": [{"chrom": "1", "start": 181000418, '
+                b'"end": 181074952, "type": "DUP"}, {"chrom": "1", '
+                b'"start": 180540234, "end": 180541130, "type": "DEL"}], '
+                b'"typeDetail": "dDUP_iDEL"}',
+                b'{"cpxIntervals": [{"chrom": "X", "start": 2781720, '
+                b'"end": 2781780, "type": "DUP"}], "typeDetail": "dDUP"}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{"leftInsLen": 53}',
+            ],
+            'cipos': [5, 0, 12, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7],
+            'ciend': [4, 0, 12, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7],
         },
     ).to_parquet(path)
 

@@ -92,8 +92,8 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df['ID'] = df['variant_id']
         df['#CHROM'], df['POS'] = self._chrom_pos(df['xpos'])
         df['CHR2'], df['END'] = self._chrom_pos(df['xpos_end'])
-        df['CIPOS'] = '0,' + df['cipos'].str.decode('utf-8')
-        df['CIEND'] = '0,' + df['ciend'].str.decode('utf-8')
+        df.loc[df['cipos'].notna(), 'CIPOS'] = '0,' + df.loc[df['cipos'].notna(), 'cipos'].astype(str)
+        df.loc[df['ciend'].notna(), 'CIEND'] = '0,' + df.loc[df['ciend'].notna(), 'ciend'].astype(str)
 
         df['svDetail'] = df['svDetail'].map(json.loads, na_action='ignore')
         df['SVLEN'] = df['svDetail'].str['svLen']
@@ -114,8 +114,8 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df['POS2'] = cpx_breakpoints.str[0]
         df.loc[cpx_breakpoints.index, 'END'] = cpx_breakpoints.str[1].fillna(df['END'])
         breakpoints = df['svDetail'].str['additionalBreakpoints']
-        df[breakpoints.index, 'POS2'] = breakpoints.str[0].str['pos'].fillna(df['POS2'])
-        df[breakpoints.index, 'END'] = breakpoints.str[1].str['pos'].fillna(df['END'])
+        df.loc[breakpoints.index, 'POS2'] = breakpoints.str[0].str['pos'].fillna(df['POS2'])
+        df.loc[breakpoints.index, 'END'] = breakpoints.str[1].str['pos'].fillna(df['END'])
 
         return df
 

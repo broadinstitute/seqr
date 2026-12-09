@@ -200,7 +200,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         df = self.import_vcf(vcf_target)
         df = self.process_vcf_df(df)
 
-        header_rows = self._get_header_rows(self.input()[0])
+        header_rows = self.get_header_rows(self.input()[0])
         return [self.export_vcf(df, [self.sample_id], header_rows)]
 
     def normalize_gt_params(self) -> tuple[str, str] | None:
@@ -215,7 +215,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         return df
 
     @staticmethod
-    def _get_header_rows(vcf_target: LocalizableTarget) -> list[str]:
+    def get_header_rows(vcf_target: LocalizableTarget) -> list[str]:
         header_rows = []
         vcf_target.format = luigi.format.UTF8 >> luigi.format.Gzip
         with vcf_target.open() as f:

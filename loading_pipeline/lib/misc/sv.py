@@ -405,6 +405,9 @@ def _collapse_ins_group(
         **kwargs,
     )
 
+    if group['SVLEN'].notna().all():
+        return next_cluster_id
+
     next_cluster_id = _collapse_unsized_to_sized_ins(
         df,
         df.loc[group.index],
