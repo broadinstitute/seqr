@@ -125,13 +125,11 @@ class SingleSampleVCFTask(BaseVCFTask):
         df = sv_collapse(df, CNV_SV_DEDUPLICATE_PARAMS, one_call_per='is_cnv')
         df = df[~df['is_cnv'] | df['cluster_id'].isna()]
 
-        header_rows = dict.fromkeys(
-            [
-                *BaseSingleSampleVCFTask._get_header_rows(sv_target),
-                *BaseSingleSampleVCFTask._get_header_rows(cnv_target),
-            ],
-        )
-        return [self.export_vcf(df, [self.sample_id], list(header_rows))]
+        header_rows = {
+            *SingleSampleSvVCFTask.get_header_rows(sv_target),
+            *SingleSampleCnvVCFTask.get_header_rows(cnv_target),
+        }
+        return [self.export_vcf(df, [self.sample_id], sorted(header_rows))]
 
 
 class BaseSingleSampleVCFTask(BaseVCFTask):

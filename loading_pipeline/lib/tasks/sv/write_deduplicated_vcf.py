@@ -75,9 +75,8 @@ class WriteDeduplicatedSvVcfTask(BaseVCFTask):
         existing_variants_df = self._load_existing_variants_df()
         df = pd.concat([sv_df, existing_variants_df], ignore_index=True)
         df = sv_collapse(df, TRUVARI_PARAMS, one_call_per='sample_id')
-        df = df[df['cluster_id'].notna() | (df['sample_id'] != EXISTING_SAMPLE_ID)]
 
-        return df
+        return df[df['cluster_id'].notna() | (df['sample_id'] != EXISTING_SAMPLE_ID)]
 
     def _load_existing_variants_df(self) -> pd.DataFrame:
         parquet = self.input()[1]

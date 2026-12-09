@@ -925,10 +925,10 @@ def export_existing_variants_to_parquet(
     if dataset_type == DatasetType.SV:
         variants_table = f"""
         (
-            SELECT 
-                key AS groupKey, 
-                min(xpos) AS xpos, 
-                max(xposEnd) AS xpos_end, 
+            SELECT
+                key AS groupKey,
+                min(xpos) AS xpos,
+                max(xposEnd) AS xpos_end,
                 min(arrayMin(arrayMap(x -> x.cipos[2], calls))) AS cipos,
                 min(arrayMin(arrayMap(x -> x.ciend[2], calls))) AS ciend,
             FROM {table_name_builder.dst_table(ClickHouseTable.ENTRIES)}
