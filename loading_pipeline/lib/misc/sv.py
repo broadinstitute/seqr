@@ -53,6 +53,17 @@ def run_command(cmd: list[str]):
 
 
 def sv_collapse(df, type_params, keep='first', one_call_per=None):
+    # Implementation of truvari collapse: https://github.com/acenglish/truvari
+    # Changes from base implementation:
+    #  - Only implements a subset of flags: refdist,  pctsize, pctovl, and a subset of keep options
+    #  - Other flags use their defaults; the exceptions are --sizemax=-1, --no-consolidate=true
+    #  - Outputs a single dataframe instead of a split file, without any of the truvari statistics
+    #  - BNDs are not chunked by size and are chunked by mate chromosome
+    #  - Adds breakend-based matching/collapsing for CPX and CTX variants
+    #  - Adds collapsing for unsized INS
+    #  - Adds one_call_per option and keeping best matches instead of first matches
+    #  - Adds maxdist option: POS and END must each be within N bp of the base
+
     is_sizeless = df['SVTYPE'].isin(['BND', 'CTX'])
     is_sizeless |= (df['SVTYPE'] == 'INS') & df['SVLEN'].isna()
     df['QUAL'] = df['QUAL'].astype(int)
