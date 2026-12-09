@@ -80,20 +80,40 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             raise ValueError(msg)
 
         df['svDetail'] = None
+        is_insertion = df['SVTYPE'] == 'INS'
+        is_sized = df['SVLEN'].notna()
+        df.loc[is_insertion & is_sized, 'svDetail'] = df.loc[
+            is_insertion & is_sized,
+            'SVLEN',
+        ].map(
+            lambda svlen: {'svLen': int(svlen)},
+        )
+        if 'LEFT_SVINSLEN' in df:
+            has_inslen = is_insertion & ~is_sized & df['LEFT_SVINSLEN'].notna()
+            df.loc[has_inslen, 'svDetail'] = df.loc[has_inslen, 'LEFT_SVINSLEN'].map(
+                lambda svlen: {'leftInsLen': int(svlen)},
+            )
+        if 'RIGHT_SVINSLEN' in df:
+            has_inslen = is_insertion & ~is_sized & df['RIGHT_SVINSLEN'].notna()
+            df.loc[has_inslen, 'svDetail'] = df[has_inslen].apply(
+                lambda row: (row['svDetail'] or {})
+                | {'rightInsLen': int(row['RIGHT_SVINSLEN'])},
+                axis=1,
+            )
         if 'CPX_TYPE' in df:
             is_cpx = df['CPX_TYPE'].notna()
             df.loc[is_cpx, 'svDetail'] = df[is_cpx].apply(
                 lambda row: {
                     'cpxIntervals': self._cpx_intervals(row),
                     'typeDetail': row['CPX_TYPE'].split('__')[0],
+                    'svLen': row['SVLEN'],
                 },
                 axis=1,
             )
         if 'POS2' in df:
             is_translocaton = df['SVTYPE'] == 'CTX'
             df.loc[is_translocaton, 'svDetail'] = df[is_translocaton].apply(
-                lambda row: (row['svDetail'] or {})
-                | {
+                lambda row: {
                     'additionalBreakpoints': [
                         {'chrom': row['#CHROM'], 'pos': int(row['POS2'])},
                         {'chrom': row['CHR2'], 'pos': int(row['END'])},
@@ -104,8 +124,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
 
             is_inversion = df['SVTYPE'] == 'INV'
             df.loc[is_inversion, 'svDetail'] = df[is_inversion].apply(
-                lambda row: (row['svDetail'] or {})
-                | {
+                lambda row: {
                     'flank': {
                         'left': int(row['POS2']),
                         'right': int(row['END2']),
