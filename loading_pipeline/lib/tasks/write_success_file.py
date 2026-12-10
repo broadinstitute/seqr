@@ -24,7 +24,8 @@ class WriteSuccessFileTask(luigi.Task):
 
     def complete(self) -> luigi.Target:
         if self.clone(UpdatedValidationErrorsForRunTask).output().exists():
-            raise RuntimeError('Previous attempt failed validation')
+            msg = 'Previous attempt failed validation'
+            raise RuntimeError(msg)
         return super().complete()
 
     def output(self) -> luigi.Target:
