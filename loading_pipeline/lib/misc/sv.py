@@ -71,9 +71,9 @@ def sv_collapse(df, type_params, keep='first', one_call_per=None):
     df['SVLEN'] = df['SVLEN'].fillna(df['END'] - df['POS'] + 1).astype(int).abs()
     df['SVLEN'] = df['SVLEN'].mask(is_sizeless)
     if 'CHR2' in df:
-        df['CHR2'] = df['CHR2'].mask(df['CHR2'] == df['#CHROM'])
+        df['CHR2'] = df['CHR2'].fillna(df['#CHROM'])
     else:
-        df['CHR2'] = None
+        df['CHR2'] = df['#CHROM']
     if 'CPX_TYPE' not in df:
         df['CPX_TYPE'] = None
 
@@ -157,8 +157,8 @@ def _bnd_within_window(positions, ci, base_idx):
 
 def _bnd_match_and_score(candidates, base_idx, **_):
     ci = candidates.reindex(columns=['CIPOS', 'CIEND']).astype('string')
-    cipos = ci['CIPOS'].str.split(',').str[1].astype(float).abs().fillna(0)
-    ciend = ci['CIEND'].str.split(',').str[1].astype(float).abs().fillna(0)
+    cipos = ci['CIPOS'].str.split(',').str[1].fillna(0).astype(float).abs()
+    ciend = ci['CIEND'].str.split(',').str[1].fillna(0).astype(float).abs()
     is_match = _bnd_within_window(candidates['POS'], cipos, base_idx)
     is_match &= _bnd_within_window(candidates['END'], ciend, base_idx)
     if 'POS2' in candidates and candidates['POS2'].notna().any():
@@ -408,6 +408,8 @@ def _collapse_ins_group(
     if group['SVLEN'].notna().all():
         return next_cluster_id
 
+    df['LEFT_SVINSLEN'] = df['LEFT_SVINSLEN'].astype(float)
+    df['RIGHT_SVINSLEN'] = df['RIGHT_SVINSLEN'].astype(float)
     next_cluster_id = _collapse_unsized_to_sized_ins(
         df,
         df.loc[group.index],

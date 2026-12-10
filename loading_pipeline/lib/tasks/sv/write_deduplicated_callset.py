@@ -78,6 +78,7 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df = pd.concat([sv_df, existing_variants_df], ignore_index=True)
         df = sv_collapse(df, TRUVARI_PARAMS, one_call_per='sample_id')
 
+        df.attrs['max_key'] = int(existing_variants_df['key_'].max()) if len(existing_variants_df) else 0
         return df[df['cluster_id'].notna() | (df['sample_id'] != EXISTING_SAMPLE_ID)]
 
     def _load_existing_variants_df(self) -> pd.DataFrame:
@@ -97,17 +98,17 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         has_ciend = df['ciend'].notna()
         df.loc[has_ciend, 'CIEND'] = '0,' + df.loc[has_ciend, 'ciend'].astype(str)
 
-        df['svDetail'] = df['svDetail'].map(json.loads, na_action='ignore')
-        df['SVLEN'] = df['svDetail'].str['svLen']
-        df['LEFT_SVINSLEN'] = df['svDetail'].str['leftInsLen']
-        df['RIGHT_SVINSLEN'] = df['svDetail'].str['rightInsLen']
-        df['CPX_TYPE'] = df['svDetail'].str['typeDetail']
+        sv_detail = df.pop('svDetail').map(json.loads, na_action='ignore')
+        df['SVLEN'] = sv_detail.str['svLen']
+        df['LEFT_SVINSLEN'] = sv_detail.str['leftInsLen']
+        df['RIGHT_SVINSLEN'] = sv_detail.str['rightInsLen']
+        df['CPX_TYPE'] = sv_detail.str['typeDetail']
         is_cpx_or_ctx = df['SVTYPE'].isin(['CPX', 'CTX'])
         df.loc[is_cpx_or_ctx, 'END2'] = df.loc[is_cpx_or_ctx, 'END']
-        cpx_breakpoints = df[df['svDetail'].str['cpxIntervals'].notna()].apply(
+        cpx_breakpoints = df[sv_detail.str['cpxIntervals'].notna()].apply(
             lambda row: [
                 pos
-                for interval in row['svDetail']['cpxIntervals']
+                for interval in sv_detail[row.name]['cpxIntervals']
                 for pos in (interval['start'], interval['end'])
                 if pos not in (row['POS'], row['END2'])
             ],
@@ -115,7 +116,7 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         )
         df['POS2'] = cpx_breakpoints.str[0]
         df.loc[cpx_breakpoints.index, 'END'] = cpx_breakpoints.str[1].fillna(df['END'])
-        breakpoints = df['svDetail'].str['additionalBreakpoints']
+        breakpoints = sv_detail.str['additionalBreakpoints']
         df.loc[breakpoints.index, 'POS2'] = (
             breakpoints.str[0].str['pos'].fillna(df['POS2'])
         )

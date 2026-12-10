@@ -154,8 +154,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
         df['predictions'] = df.index.map(lambda vid: {'strvctvre': strvctvre.get(vid)})
 
         # Add serial integer index
-        max_key_line = self.find_vcf_header_line(self.input()[0][0], '##maxKey')
-        curr_max_key = int(max_key_line.removeprefix('##maxKey=').strip())
+        curr_max_key = df.attrs['max_key']
         df['key'] = range(curr_max_key + 1, curr_max_key + 1 + len(df))
 
         df['svDetail'] = df['svDetail'].map(lambda detail: json.dumps(detail or {}))

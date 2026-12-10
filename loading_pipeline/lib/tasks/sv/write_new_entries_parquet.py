@@ -73,10 +73,6 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         )
 
         df = df[df['sample_id'].ne('seqr_existing')]
-        if 'CHR2' in df:
-            df['CHR2'] = df['CHR2'].fillna(df['#CHROM'])
-        else:
-            df['CHR2'] = df['#CHROM']
         if 'END2' in df:
             df['END'] = df['END2'].mask(df['SVTYPE'] == 'INV').fillna(df['END'])
 
