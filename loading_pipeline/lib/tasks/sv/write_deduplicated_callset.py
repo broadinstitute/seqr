@@ -92,12 +92,10 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df['ID'] = df['variant_id']
         df['#CHROM'], df['POS'] = self._chrom_pos(df['xpos'])
         df['CHR2'], df['END'] = self._chrom_pos(df['xpos_end'])
-        df.loc[df['cipos'].notna(), 'CIPOS'] = '0,' + df.loc[
-            df['cipos'].notna(), 'cipos',
-        ].astype(str)
-        df.loc[df['ciend'].notna(), 'CIEND'] = '0,' + df.loc[
-            df['ciend'].notna(), 'ciend',
-        ].astype(str)
+        has_cipos = df['ciend'].notna()
+        df.loc[has_cipos, 'CIPOS'] = '0,' + df.loc[has_cipos, 'cipos'].astype(str)
+        has_ciend = df['ciend'].notna()
+        df.loc[has_ciend, 'CIEND'] = '0,' + df.loc[has_ciend, 'ciend'].astype(str)
 
         df['svDetail'] = df['svDetail'].map(json.loads, na_action='ignore')
         df['SVLEN'] = df['svDetail'].str['svLen']

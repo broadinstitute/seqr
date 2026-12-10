@@ -70,7 +70,8 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
 
         # Identify new variants.
         existing_cluster_ids = df.loc[
-            df['sample_id'].eq('seqr_existing'), 'cluster_id',
+            df['sample_id'].eq('seqr_existing'),
+            'cluster_id',
         ].dropna()
         df = df[df['cluster_id'].isna() | ~df['cluster_id'].isin(existing_cluster_ids)]
 
