@@ -1158,7 +1158,7 @@
     "model": "reference_data.geneconstraint",
     "pk": 1,
     "fields": {
-        "gene": 1,
+        "transcript": 1,
         "mis_z": -0.7773,
         "mis_z_rank": 1,
         "louef": 1.606,
@@ -1470,7 +1470,7 @@
     "model": "reference_data.dataversions",
     "pk": "GeneConstraint",
     "fields": {
-        "version": "gnomad.v2.1.1.lof_metrics.by_gene"
+        "version": "4.1.2"
     }
 },
 {
@@ -1484,7 +1484,7 @@
     "model": "reference_data.dataversions",
     "pk": "GeneInfo",
     "fields": {
-        "version": "39"
+        "version": "39.1"
     }
 },
 {
