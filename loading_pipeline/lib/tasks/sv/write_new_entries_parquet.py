@@ -27,6 +27,17 @@ INFO_ENTRY_FIELDS = {
     'pos': 'POS',
     'end': 'END',
     'qs': 'QUAL',
+    'cipos': 'CIPOS',
+    'ciend': 'CIEND',
+    'bd': 'BND_DEPTH',
+    'jq': 'JUNCTION_QUAL',
+}
+OMIT_FILTERS = {
+    'PASS',
+    'cnvLength',
+    'cnvQual',
+    'MinQUAL',
+    'SampleFT',
 }
 
 
@@ -55,11 +66,11 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         )
         df = self.import_vcf(matched_target)
         if 'CHR2' in df:
-            df['CHR2'] = df['CHR2'].mask(df['SVTYPE'] == 'INS')
+            df['CHR2'] = df['CHR2'].fillna(df['#CHROM'])
         else:
-            df['CHR2'] = None
+            df['CHR2'] = df['#CHROM']
         if 'END2' in df:
-            df['END'] = df['END2'].fillna(df['END'])
+            df['END'] = df['END2'].mask(df['SVTYPE'] == 'INV').fillna(df['END'])
 
         existing_id_target = luigi.LocalTarget(is_tmp=True)
         self.run_bcftools(
@@ -109,7 +120,9 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
         df = df.groupby(['variantId', 'family_guid'], as_index=False).agg(
             filters=(
                 'FILTER',
-                lambda values: sorted(set().union(*values.str.split(';')) - {'PASS'}),
+                lambda values: sorted(
+                    set().union(*values.str.split(';')) - OMIT_FILTERS,
+                ),
             ),
             calls=('sample', list),
             chrom=('#CHROM', 'first'),
@@ -123,7 +136,6 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
 
         # Run liftover
         lo = LiftOver('loading_pipeline/var/liftover/grch38_to_grch37.over.chain.gz')
-        df['end_chrom'] = df['end_chrom'].fillna(df['chrom'])
         df[['liftedOverChrom', 'liftedOverPos']] = self._liftover(
             lo,
             df['chrom'],
@@ -158,7 +170,7 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             lambda row: [
                 {
                     'sampleId': s,
-                    **{k: row[field] for k, field in INFO_ENTRY_FIELDS.items()},
+                    **{k: row.get(field) for k, field in INFO_ENTRY_FIELDS.items()},
                     **dict(
                         zip(
                             row['FORMAT'].lower().split(':'),
@@ -201,12 +213,14 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
     def _format_sample_field(field, value):
         if field == 'sampleId':
             return field, value
-        if field == 'rd_cn':
-            field = 'cn'
-        if value is None:
+        if pd.isna(value):
             return field, None
+        if field in ('vf', 'cipos', 'ciend'):
+            return field, tuple(map(int, value.split(',')))
         if field == 'gt':
             return field, sum(map(int, value.split('/')))
+        if field in ('pr', 'sr'):
+            return field, int(value.split(',')[1])
         return field, int(value)
 
     @classmethod

@@ -27,13 +27,15 @@ TRUVARI_PARAMS['INV'] = TRUVARI_PARAMS['DEL']
 TRUVARI_PARAMS.update(
     {
         k: ['--pctsize', '0', '--sizemin', '0', '--sizemax', '-1']
-        for k in ['BND', 'CPX', 'INS']
+        for k in ['BND', 'CPX', 'CTX', 'INS']
     },
 )
 TRUVARI_PARAMS['INS'] += ['--pctseq', '0', '--pctovl', '0', '--dup-to-ins']
+TRUVARI_PARAMS['CPX'] += ['--pctovl', '0.5']
 TRUVARI_REFDIST = {
     'BND': 100,
     'CPX': 100,
+    'CTX': 100,
     'INS': 100,
 }
 SIZE_SPLIT_BP = 5000
