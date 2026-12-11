@@ -5,6 +5,7 @@ type ConfirmWrapperProps = {
   children?: React.ReactNode
   content: React.ReactNode
   buttonText?: string
+  onCancel?: () => void
 }
 
 class ConfirmWrapper extends React.PureComponent<ConfirmWrapperProps, { confirmed: boolean }> {
@@ -17,13 +18,14 @@ class ConfirmWrapper extends React.PureComponent<ConfirmWrapperProps, { confirme
 
   render() {
     const { confirmed } = this.state
-    const { children, content, buttonText = 'I Agree' } = this.props
+    const { children, content, buttonText = 'I Agree', onCancel } = this.props
     return confirmed ? children : (
       <Segment basic compact textAlign="center" size="large">
         {content}
         <br />
         <br />
         <Button primary floated="right" content={buttonText} onClick={this.confirm} />
+        {onCancel && <Button floated="right" content="Cancel" onClick={onCancel} />}
       </Segment>
     )
   }
