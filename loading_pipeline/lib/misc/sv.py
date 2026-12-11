@@ -76,6 +76,10 @@ def sv_collapse(df, type_params, keep='first', one_call_per=None):
         df['CHR2'] = df['#CHROM']
     if 'CPX_TYPE' not in df:
         df['CPX_TYPE'] = None
+    if 'POS2' in df:
+        df['POS2'] = pd.to_numeric(df['POS2'])
+    if 'END2' in df:
+        df['END2'] = pd.to_numeric(df['END2'])
 
     df['cluster_id'] = None
     df['kept'] = None
@@ -162,8 +166,8 @@ def _bnd_match_and_score(candidates, base_idx, **_):
     is_match = _bnd_within_window(candidates['POS'], cipos, base_idx)
     is_match &= _bnd_within_window(candidates['END'], ciend, base_idx)
     if 'POS2' in candidates and candidates['POS2'].notna().any():
-        is_match &= _bnd_within_window(candidates['POS2'].astype(int), 0, base_idx)
-        is_match &= _bnd_within_window(candidates['END2'].astype(int), 0, base_idx)
+        is_match &= _bnd_within_window(candidates['POS2'], 0, base_idx)
+        is_match &= _bnd_within_window(candidates['END2'], 0, base_idx)
 
     distance = (candidates['POS'] - candidates['POS'].iat[base_idx]).abs()
     distance += (candidates['END'] - candidates['END'].iat[base_idx]).abs()
