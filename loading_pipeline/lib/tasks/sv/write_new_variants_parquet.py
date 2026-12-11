@@ -73,7 +73,10 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             df['sample_id'].eq('seqr_existing'),
             'cluster_id',
         ].dropna()
-        df = df[df['cluster_id'].isna() | ~df['cluster_id'].isin(existing_cluster_ids)]
+        df = df[
+            (df['cluster_id'].isna() | ~df['cluster_id'].duplicated())
+            & ~df['cluster_id'].isin(existing_cluster_ids)
+        ]
 
         # Annotate gene consequences
         invalid_sv_types = df['SVTYPE'][~df['SVTYPE'].isin(SV_TYPES)]

@@ -68,7 +68,7 @@ def _write_existing_variants_parquet_fixture() -> None:
             'xpos_end': [
                 5000020404,
                 1000263666,
-                1000789481,
+                1224014486,
                 1017465723,
                 10060218330,
                 1048963135,
