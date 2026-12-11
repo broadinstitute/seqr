@@ -6,6 +6,7 @@ import luigi.format
 import pandas as pd
 
 from loading_pipeline.lib.core import ReferenceGenome
+from loading_pipeline.lib.misc.sv import sv_collapse
 from loading_pipeline.lib.tasks.base.base_vcf import (
     BaseVCFTask,
 )
@@ -16,6 +17,48 @@ CONTIGS = list(ReferenceGenome.GRCh38.contig_recoding().values())
 PAR1_END = 2781479
 PAR2_START = 155701383
 
+INFO_FIELDS = {
+    'CIEND': ('2', 'Integer'),
+    'CIPOS': ('2', 'Integer'),
+    'END': ('1', 'Integer'),
+    'SVLEN': ('1', 'Integer'),
+    'SVTYPE': ('1', 'String'),
+}
+SV_INFO_FIELDS = {
+    **INFO_FIELDS,
+    'BND_DEPTH': ('1', 'Integer'),
+    'JUNCTION_QUAL': ('1', 'Integer'),
+    'CHR2': ('1', 'String'),
+    'CPX_DIR': ('1', 'String'),
+    'CPX_TYPE': ('1', 'String'),
+    'END2': ('1', 'Integer'),
+    'POS2': ('1', 'Integer'),
+    'LEFT_SVINSLEN': ('1', 'Integer'),
+    'RIGHT_SVINSLEN': ('1', 'Integer'),
+}
+FORMAT_FIELDS = {
+    'GT': ('1', 'String'),
+}
+SV_FORMAT_FIELDS = {
+    **FORMAT_FIELDS,
+    'GQ': ('1', 'Integer'),
+    'VF': ('R', 'Integer'),
+    'PR': ('R', 'Integer'),
+    'SR': ('R', 'Integer'),
+}
+CNV_FORMAT_FIELDS = {
+    **FORMAT_FIELDS,
+    'CN': ('1', 'Integer'),
+}
+
+SAME_SAMPLE_DEDUPLICATE_PARAMS = {
+    svtype: {'pctsize': 0.9, 'pctovl': 0.8, 'refdist': 10, 'maxdist': 10}
+    for svtype in ('DEL', 'DUP', 'INV', 'INS')
+}
+CNV_SV_DEDUPLICATE_PARAMS = {
+    svtype: {'pctsize': 0.5, 'pctovl': 0.5} for svtype in ('DEL', 'DUP')
+}
+
 
 class SingleSampleVCFTask(BaseVCFTask):
     path_template = luigi.Parameter()
@@ -24,7 +67,12 @@ class SingleSampleVCFTask(BaseVCFTask):
     is_male = luigi.BoolParameter()
     vcf_sample_id = luigi.OptionalParameter(default=None)
 
-    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['concat', '-a']
+    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['sort']
+    INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = SV_INFO_FIELDS
+    FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
+        **SV_FORMAT_FIELDS,
+        **CNV_FORMAT_FIELDS,
+    }
 
     def requires(self) -> list[luigi.Task]:
         sample_id = self.vcf_sample_id or self.sample_id
@@ -66,7 +114,23 @@ class SingleSampleVCFTask(BaseVCFTask):
         for targets in self.input():
             for target in targets:
                 target.localize()
-        return [targets[0] for targets in self.input()]
+        sv_target, cnv_target = (targets[0] for targets in self.input())
+
+        df = pd.concat(
+            [
+                self.import_vcf(sv_target).assign(is_cnv=False),
+                self.import_vcf(cnv_target).assign(is_cnv=True),
+            ],
+            ignore_index=True,
+        )
+        df = sv_collapse(df, CNV_SV_DEDUPLICATE_PARAMS, one_call_per='is_cnv')
+        df = df[~df['is_cnv'] | df['cluster_id'].isna()]
+
+        header_rows = {
+            *SingleSampleSvVCFTask.get_header_rows(sv_target),
+            *SingleSampleCnvVCFTask.get_header_rows(cnv_target),
+        }
+        return [self.export_vcf(df, [self.sample_id], sorted(header_rows))]
 
 
 class BaseSingleSampleVCFTask(BaseVCFTask):
@@ -78,17 +142,8 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
 
     OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['sort']
 
-    INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
-        'CIEND': ('2', 'Integer'),
-        'CIPOS': ('2', 'Integer'),
-        'END': ('1', 'Integer'),
-        'SVLEN': ('1', 'Integer'),
-        'SVTYPE': ('1', 'String'),
-    }
-
-    FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
-        'GT': ('1', 'String'),
-    }
+    INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = INFO_FIELDS
+    FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = FORMAT_FIELDS
 
     def requires(self) -> list[luigi.Task]:
         return [
@@ -146,7 +201,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         df = self.import_vcf(vcf_target)
         df = self.process_vcf_df(df)
 
-        header_rows = self._get_header_rows(self.input()[0])
+        header_rows = self.get_header_rows(self.input()[0])
         return [self.export_vcf(df, [self.sample_id], header_rows)]
 
     def normalize_gt_params(self) -> tuple[str, str] | None:
@@ -161,7 +216,7 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
         return df
 
     @staticmethod
-    def _get_header_rows(vcf_target: LocalizableTarget) -> list[str]:
+    def get_header_rows(vcf_target: LocalizableTarget) -> list[str]:
         header_rows = []
         vcf_target.format = luigi.format.UTF8 >> luigi.format.Gzip
         with vcf_target.open() as f:
@@ -184,23 +239,8 @@ class BaseSingleSampleVCFTask(BaseVCFTask):
 class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
     is_male = luigi.BoolParameter()
 
-    INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
-        **BaseSingleSampleVCFTask.INFO_FIELDS,
-        'BND_DEPTH': ('1', 'Integer'),
-        'JUNCTION_QUAL': ('1', 'Integer'),
-        'CHR2': ('1', 'String'),
-        'CPX_TYPE': ('1', 'String'),
-        'END2': ('1', 'Integer'),
-        'POS2': ('1', 'Integer'),
-    }
-
-    FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
-        **BaseSingleSampleVCFTask.FORMAT_FIELDS,
-        'GQ': ('1', 'Integer'),
-        'VF': ('R', 'Integer'),
-        'PR': ('R', 'Integer'),
-        'SR': ('R', 'Integer'),
-    }
+    INFO_FIELDS: ClassVar[dict[str, tuple[str, str]]] = SV_INFO_FIELDS
+    FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = SV_FORMAT_FIELDS
 
     def output_suffix(self) -> str:
         suffix = 'sv_norm'
@@ -217,9 +257,17 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
     def process_vcf_df(self, df: pd.DataFrame) -> pd.DataFrame:
         df.loc[df['SVTYPE'] == 'INS', 'END'] = df['POS']
+        if 'LEFT_SVINSSEQ' in df:
+            df['LEFT_SVINSLEN'] = df['LEFT_SVINSSEQ'].str.len()
+        if 'RIGHT_SVINSSEQ' in df:
+            df['RIGHT_SVINSLEN'] = df['RIGHT_SVINSSEQ'].str.len()
         df = self._resolve_breakends(df)
         df['REF'] = 'N'
         df['ALT'] = '<' + df['SVTYPE'] + '>'
+
+        df = sv_collapse(df, SAME_SAMPLE_DEDUPLICATE_PARAMS, keep='maxqual')
+        df = df[df['cluster_id'].isna() | df['kept']]
+
         return super().process_vcf_df(df)
 
     @classmethod
@@ -237,19 +285,11 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         junctions = breakends[breakends.index < mate['row']].assign(
             CHR2=mate['#CHROM'],
             END=mate['POS'],
+            CIEND=mate.get('CIPOS'),
         )
 
         if 'EVENT' not in junctions:
             junctions['EVENT'] = None
-        is_insertion = (
-            junctions['EVENT'].isna()
-            & (junctions['#CHROM'] == junctions['CHR2'])
-            & (
-                junctions['ALT'].str.startswith(']')
-                | junctions['ALT'].str.endswith('[')
-            )
-        )
-        junctions.loc[is_insertion, 'SVTYPE'] = 'INS'
 
         event_rows = cls._event_calls(junctions)
         is_resolved = junctions['EVENT'].isin(event_rows['EVENT'])
@@ -273,10 +313,12 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         inverted = events['ALT'].str.endswith(']')
         same_contig = events['#CHROM'] == events['CHR2']
         is_inversion = same_contig & inverted
+        cipos = events.get('CIPOS')
         events = events.assign(
             END2=other['END'],
             POS=events['POS'].where(~is_inversion, other['POS']),
             POS2=other['POS'].where(~is_inversion, events['POS']),
+            CIPOS=None if cipos is None else cipos.where(~is_inversion, other['CIPOS']),
         )
 
         is_inv = is_inversion & (events['POS'] <= events['END'])
@@ -290,51 +332,38 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
         )
         events.loc[~same_contig & ~pos_overlaps & ~end_overlaps, 'SVTYPE'] = 'CTX'
 
-        is_insertion = ~is_inversion & (pos_overlaps | end_overlaps)
-        events.loc[is_insertion, 'SVTYPE'] = 'CPX'
-        events['CPX_TYPE'] = None
-        events.loc[is_insertion, 'CPX_TYPE'] = events['CPX_TYPE'].case_when(
-            [
-                (
-                    pos_overlaps
-                    & (events['END2'] > events['END'] + 1).where(
-                        inverted,
-                        events['END'] > events['END2'] + 1,
-                    ),
-                    'dDUP_iDEL__POS',
-                ),
-                (
-                    pos_overlaps
-                    & (
-                        ~end_overlaps
-                        | (
-                            events['POS'] - events['POS2']
-                            > (events['END'] - events['END2']).abs()
-                        )
-                    ),
-                    'dDUP__POS',
-                ),
-                (
-                    end_overlaps & (events['POS2'] > events['POS'] + 1),
-                    'dDUP_iDEL__END',
-                ),
-                (end_overlaps, 'dDUP__END'),
-            ],
+        is_cpx = ~is_inversion & (pos_overlaps | end_overlaps)
+        events.loc[is_cpx, 'SVTYPE'] = 'CPX'
+        events.loc[is_cpx, 'CPX_TYPE'] = 'dDUP'
+        is_ddup_idel = (
+            pos_overlaps
+            & (events['END2'] > events['END'] + 1).where(
+                inverted,
+                events['END'] > events['END2'] + 1,
+            )
+        ) | (end_overlaps & (events['POS2'] > events['POS'] + 1))
+        events.loc[is_cpx & is_ddup_idel, 'CPX_TYPE'] = 'dDUP_iDEL'
+        is_pos_dir = pos_overlaps & (
+            ~end_overlaps
+            | (events['POS'] - events['POS2'] > (events['END'] - events['END2']).abs())
         )
+        events.loc[is_cpx, 'CPX_DIR'] = is_pos_dir.map({True: 'POS', False: 'END'})
         events.loc[
-            is_insertion & inverted & (events['CPX_TYPE'] != 'dDUP__POS'),
-            'CPX_TYPE',
+            is_cpx & inverted & ~(is_pos_dir & ~is_ddup_idel),
+            'CPX_DIR',
         ] += '_INVERTED'
+
+        events.loc[is_cpx & is_pos_dir, 'SVLEN'] = events['POS'] - events['POS2']
+        events.loc[is_cpx & ~is_pos_dir, 'SVLEN'] = (
+            events['END'] - events['END2']
+        ).abs()
 
         return events[events['SVTYPE'] != 'BND']
 
 
 @luigi.util.inherits(BaseSingleSampleVCFTask)
 class SingleSampleCnvVCFTask(BaseSingleSampleVCFTask):
-    FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = {
-        **BaseSingleSampleVCFTask.FORMAT_FIELDS,
-        'CN': ('1', 'Integer'),
-    }
+    FORMAT_FIELDS: ClassVar[dict[str, tuple[str, str]]] = CNV_FORMAT_FIELDS
 
     def output_suffix(self) -> str:
         return 'cnv_norm'

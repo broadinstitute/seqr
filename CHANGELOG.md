@@ -1,6 +1,9 @@
 # _seqr_ Changes
 
 ## dev
+* Updates gene constraint metrics from gnomAD v2.1.1 to gnomAD v4.1.2, loaded by `update_all_reference_data`
+
+## 12/6/26
 * Adds Strict-Transport-Security header to restrict all traffic to HTTPS
 
 ## 11/24/26

@@ -25,8 +25,8 @@ from loading_pipeline.lib.tasks.base.base_write_parquet_from_vcf import (
 from loading_pipeline.lib.tasks.reference_data.updated_reference_dataset_parquet import (
     UpdatedReferenceDatasetParquetNoHailTask,
 )
-from loading_pipeline.lib.tasks.sv.write_deduplicated_vcf import (
-    WriteDeduplicatedSvVcfTask,
+from loading_pipeline.lib.tasks.sv.write_deduplicated_callset import (
+    WriteDeduplicatedSvParquetTask,
 )
 
 
@@ -43,7 +43,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
 
     def requires(self) -> list[luigi.Task]:
         return [
-            self.clone(WriteDeduplicatedSvVcfTask),
+            self.clone(WriteDeduplicatedSvParquetTask),
             self.clone(
                 UpdatedReferenceDatasetParquetNoHailTask,
                 reference_dataset=ReferenceDataset.gencode_transcripts,
@@ -61,17 +61,22 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             ),
         ]
 
+    def localize_inputs(self):
+        pass
+
     def create_data_frame(self) -> pd.DataFrame:
-        # Identify new variants.
-        filtered_target = luigi.LocalTarget(is_tmp=True)
-        self.run_bcftools(
-            ['view', '-G', '-i', 'GT[0]="mis" && INFO/MatchId="."'],
-            filtered_target,
-            self.input()[0][:1],
-            output_type='v',
-        )
-        df = self.import_vcf(filtered_target)
+        df = self._read_parquet(self.input()[0])
         original_columns = df.columns
+
+        # Identify new variants.
+        existing_cluster_ids = df.loc[
+            df['sample_id'].eq('seqr_existing'),
+            'cluster_id',
+        ].dropna()
+        df = df[
+            (df['cluster_id'].isna() | ~df['cluster_id'].duplicated())
+            & ~df['cluster_id'].isin(existing_cluster_ids)
+        ]
 
         # Annotate gene consequences
         invalid_sv_types = df['SVTYPE'][~df['SVTYPE'].isin(SV_TYPES)]
@@ -80,20 +85,40 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
             raise ValueError(msg)
 
         df['svDetail'] = None
-        if 'CPX_TYPE' in df:
+        is_insertion = df['SVTYPE'] == 'INS'
+        is_sized = df['SVLEN'].notna()
+        df.loc[is_insertion & is_sized, 'svDetail'] = df.loc[
+            is_insertion & is_sized,
+            'SVLEN',
+        ].map(
+            lambda svlen: {'svLen': int(svlen)},
+        )
+        if 'LEFT_SVINSLEN' in df:
+            has_inslen = is_insertion & ~is_sized & df['LEFT_SVINSLEN'].notna()
+            df.loc[has_inslen, 'svDetail'] = df.loc[has_inslen, 'LEFT_SVINSLEN'].map(
+                lambda svlen: {'leftInsLen': int(svlen)},
+            )
+        if 'RIGHT_SVINSLEN' in df:
+            has_inslen = is_insertion & ~is_sized & df['RIGHT_SVINSLEN'].notna()
+            df.loc[has_inslen, 'svDetail'] = df[has_inslen].apply(
+                lambda row: (row['svDetail'] or {})
+                | {'rightInsLen': int(row['RIGHT_SVINSLEN'])},
+                axis=1,
+            )
+        if 'CPX_DIR' in df:
             is_cpx = df['CPX_TYPE'].notna()
             df.loc[is_cpx, 'svDetail'] = df[is_cpx].apply(
                 lambda row: {
                     'cpxIntervals': self._cpx_intervals(row),
-                    'typeDetail': row['CPX_TYPE'].split('__')[0],
+                    'typeDetail': row['CPX_TYPE'],
+                    'svLen': row['SVLEN'],
                 },
                 axis=1,
             )
         if 'POS2' in df:
             is_translocaton = df['SVTYPE'] == 'CTX'
             df.loc[is_translocaton, 'svDetail'] = df[is_translocaton].apply(
-                lambda row: (row['svDetail'] or {})
-                | {
+                lambda row: {
                     'additionalBreakpoints': [
                         {'chrom': row['#CHROM'], 'pos': int(row['POS2'])},
                         {'chrom': row['CHR2'], 'pos': int(row['END'])},
@@ -104,8 +129,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
 
             is_inversion = df['SVTYPE'] == 'INV'
             df.loc[is_inversion, 'svDetail'] = df[is_inversion].apply(
-                lambda row: (row['svDetail'] or {})
-                | {
+                lambda row: {
                     'flank': {
                         'left': int(row['POS2']),
                         'right': int(row['END2']),
@@ -133,8 +157,7 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
         df['predictions'] = df.index.map(lambda vid: {'strvctvre': strvctvre.get(vid)})
 
         # Add serial integer index
-        max_key_line = self.find_vcf_header_line(self.input()[0][0], '##maxKey')
-        curr_max_key = int(max_key_line.removeprefix('##maxKey=').strip())
+        curr_max_key = df.attrs['max_key']
         df['key'] = range(curr_max_key + 1, curr_max_key + 1 + len(df))
 
         df['svDetail'] = df['svDetail'].map(lambda detail: json.dumps(detail or {}))
@@ -162,29 +185,29 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
         end = int(row['END'])
         end2 = int(row['END2'])
         return {
-            'dDUP__POS': [
+            ('dDUP', 'POS'): [
                 {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
             ],
-            'dDUP__END': [
+            ('dDUP', 'END'): [
                 {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DUP'},
             ],
-            'dDUP__END_INVERTED': [
+            ('dDUP', 'END_INVERTED'): [
                 {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DUP'},
             ],
-            'dDUP_iDEL__POS': [
+            ('dDUP_iDEL', 'POS'): [
                 {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
                 {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DEL'},
             ],
-            'dDUP_iDEL__POS_INVERTED': [
+            ('dDUP_iDEL', 'POS_INVERTED'): [
                 {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
                 {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DEL'},
             ],
-            'dDUP_iDEL__END': [
+            ('dDUP_iDEL', 'END'): [
                 {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DUP'},
                 {'chrom': chrom, 'start': row['POS'], 'end': pos2, 'type': 'DEL'},
             ],
-            'dDUP_iDEL__END_INVERTED': [
+            ('dDUP_iDEL', 'END_INVERTED'): [
                 {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DUP'},
                 {'chrom': chrom, 'start': row['POS'], 'end': pos2, 'type': 'DEL'},
             ],
-        }[row['CPX_TYPE']]
+        }[(row['CPX_TYPE'], row['CPX_DIR'])]

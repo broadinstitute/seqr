@@ -68,12 +68,12 @@ def _write_existing_variants_parquet_fixture() -> None:
             'xpos_end': [
                 5000020404,
                 1000263666,
-                1000789481,
+                1224014486,
                 1017465723,
-                10060218330,
+                10060218130,
                 1048963135,
-                1181074952,
-                23002781780,
+                1181075642,
+                23002781905,
                 2030118625,
                 2061463950,
                 4088201722,
@@ -125,6 +125,35 @@ def _write_existing_variants_parquet_fixture() -> None:
                 b'DUP',
                 b'INS',
             ],
+            'svDetail': [
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{"svLen": 316}',
+                b'{"cpxIntervals": [{"chrom": "10", "start": 60218130, '
+                b'"end": 60218330, "type": "DUP"}, {"chrom": "1", '
+                b'"start": 21427498, "end": 21427523, "type": "DEL"}], '
+                b'"typeDetail": "dDUP_iDEL", "svLen": 200}',
+                b'{"leftInsLen": 124, "rightInsLen": 87}',
+                b'{"cpxIntervals": [{"chrom": "1", "start": 181074957, '
+                b'"end": 181075642, "type": "DUP"}, {"chrom": "1", '
+                b'"start": 180540234, "end": 180540341, "type": "DEL"}], '
+                b'"typeDetail": "dDUP_iDEL", "svLen": 685}',
+                b'{"cpxIntervals": [{"chrom": "X", "start": 2781785, '
+                b'"end": 2781905, "type": "DUP"}], "typeDetail": "dDUP", "svLen": 120}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{}',
+                b'{"leftInsLen": 53}',
+            ],
+            'cipos': [5, 0, 12, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7],
+            'ciend': [4, 0, 12, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7],
         },
     ).to_parquet(path)
 
@@ -207,7 +236,7 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
                     'key': 728,
                     'variantId': 'DRAGEN:INS:241:0:0:0:0:0-1',
                     'svType': 'INS',
-                    'svDetail': '{}',
+                    'svDetail': '{"svLen": 298}',
                     'predictions': {'strvctvre': None},
                     'populations': {
                         'gnomad_svs': {
@@ -246,7 +275,7 @@ class WriteNewVariantsParquetTest(MockedReferenceDatasetsTestCase):
                     'key': 730,
                     'variantId': 'DRAGEN:BND:411:0:1:1:1:0:0-2',
                     'svType': 'CPX',
-                    'svDetail': '{"cpxIntervals": [{"chrom": "1", "start": 6558897, "end": 6559316, "type": "DUP"}], "typeDetail": "dDUP"}',
+                    'svDetail': '{"cpxIntervals": [{"chrom": "1", "start": 6558897, "end": 6559316, "type": "DUP"}], "typeDetail": "dDUP", "svLen": 419.0}',
                     'predictions': {'strvctvre': None},
                     'populations': {'gnomad_svs': None},
                     'sortedGeneConsequences': [],

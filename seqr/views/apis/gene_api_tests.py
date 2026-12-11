@@ -8,20 +8,28 @@ from seqr.views.utils.test_utils import AuthenticationTestCase, GENE_DETAIL_FIEL
 
 
 GENE_ID = 'ENSG00000223972'
+CONSTRAINT_GENE_ID = 'ENSG00000135953'
+TRANSCRIPTS_BY_ID = {'ENST00000258436': {
+    'transcriptId': 'ENST00000258436', 'geneId': CONSTRAINT_GENE_ID, 'isManeSelect': True, 'canonical': False, 'constraints': {
+        'louef': 1.606, 'louefRank': 0, 'misZ': -0.7773, 'misZRank': 1, 'pli': 0.00090576, 'pliRank': 1, 'totalTranscripts': 1,
+    },
+}}
 
 
 class GeneAPITest(AuthenticationTestCase):
     fixtures = ['users', 'reference_data']
 
     def test_gene_info(self):
-        url = reverse(gene_info, args=[GENE_ID])
+        url = reverse(gene_info, args=[CONSTRAINT_GENE_ID])
         self.check_require_login(url)
 
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
-        gene = response.json()['genesById'][GENE_ID]
+        response_json = response.json()
+        gene = response_json['genesById'][CONSTRAINT_GENE_ID]
         self.assertSetEqual(set(gene.keys()), GENE_DETAIL_FIELDS)
+        self.assertDictEqual(response_json['transcriptsById'], TRANSCRIPTS_BY_ID)
 
     def test_genes_info(self):
         url = reverse(genes_info)
@@ -40,7 +48,6 @@ class GeneAPITest(AuthenticationTestCase):
             'cnSensitivity': {'phi': 0.90576, 'pts': 0.7346},
             'codingRegionSizeGrch37': 0,
             'codingRegionSizeGrch38': 0,
-            'constraints': {'louef': 1.606, 'louefRank': 0, 'misZ': -0.7773, 'misZRank': 1, 'pli': 0.00090576, 'pliRank': 1, 'totalGenes': 1},
             'diseaseDesc': '',
             'endGrch37': None,
             'endGrch38': 14409,
@@ -74,7 +81,6 @@ class GeneAPITest(AuthenticationTestCase):
             'cnSensitivity': {},
             'codingRegionSizeGrch37': 0,
             'codingRegionSizeGrch38': 0,
-            'constraints': {},
             'diseaseDesc': '',
             'endGrch37': 29570,
             'endGrch38': 29570,

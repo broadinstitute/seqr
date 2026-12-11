@@ -54,6 +54,26 @@ SEARCH_RESPONSE_KEYS = {
     'variantFunctionalDataByGuid', 'variantNotesByGuid', 'variantTagsByGuid', 'totalSampleCounts',
 }
 
+CONSTRAINTS = {
+    'misZ': -0.7773, 'misZRank': 1, 'louef': 1.606, 'louefRank': 0, 'pli': 0.00090576, 'pliRank': 1, 'totalTranscripts': 5,
+}
+CONSTRAINT_TRANSCRIPTS = {
+    'ENST00000383791': {
+        'transcriptId': 'ENST00000383791', 'geneId': 'ENSG00000177000', 'isManeSelect': True, 'canonical': False,
+        'constraints': CONSTRAINTS,
+    },
+    'ENST00000408919': {
+        'transcriptId': 'ENST00000408919', 'geneId': 'ENSG00000177000', 'isManeSelect': False, 'canonical': True,
+        'constraints': {
+            'misZ': 2.1543, 'misZRank': 3, 'louef': 0.1, 'louefRank': 3, 'pli': 0.99, 'pliRank': 0, 'totalTranscripts': 5,
+        },
+    },
+    'ENST00000234626': {
+        'transcriptId': 'ENST00000234626', 'geneId': 'ENSG00000097046', 'isManeSelect': True, 'canonical': True,
+        'constraints': {**CONSTRAINTS, 'misZRank': 3},
+    },
+}
+
 
 class ClickhouseSearchTestCase(AnvilAuthenticationTestCase):
 
@@ -194,6 +214,17 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
             })
             if not is_37:
                 expected_response['omimIntervals'] = mock.ANY
+            variants = expected_response['variantsById'].values()
+            transcript_ids = {
+                transcript.get('transcriptId') for variant in variants
+                for gene_transcripts in variant.get('transcripts', {}).values() for transcript in gene_transcripts
+            }
+            transcripts_by_id = {
+                transcript_id: transcript for transcript_id, transcript in CONSTRAINT_TRANSCRIPTS.items()
+                if transcript_id in transcript_ids
+            }
+            if transcripts_by_id:
+                expected_response['transcriptsById'] = transcripts_by_id
         self.assertDictEqual(response.json(), expected_response)
 
         if not skip_cache_check:
