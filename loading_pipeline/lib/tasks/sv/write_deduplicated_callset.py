@@ -107,7 +107,8 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df['CPX_TYPE'] = sv_detail.str['typeDetail']
         is_cpx_or_ctx = df['SVTYPE'].isin(['CPX', 'CTX'])
         df.loc[is_cpx_or_ctx, 'END2'] = df.loc[is_cpx_or_ctx, 'END']
-        intervals = sv_detail.str['cpxIntervals'].explode().dropna()
+        is_supported_cpx = df['CPX_TYPE'].isin(['dDUP', 'dDUP_iDEL'])
+        intervals = sv_detail[is_supported_cpx].str['cpxIntervals'].explode().dropna()
         starts = intervals.str['start']
         ends = intervals.str['end']
         pos = df.loc[intervals.index, 'POS']
