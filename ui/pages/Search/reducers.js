@@ -28,6 +28,8 @@ const REQUEST_SEARCH_GENE_BREAKDOWN = 'REQUEST_SEARCH_GENE_BREAKDOWN'
 const RECEIVE_SEARCH_GENE_BREAKDOWN = 'RECEIVE_SEARCH_GENE_BREAKDOWN'
 const UPDATE_SEARCHED_VARIANT_DISPLAY = 'UPDATE_SEARCHED_VARIANT_DISPLAY'
 
+const EMPTY_SEARCHED_VARIANTS = { searchedVariantIds: [], searchedVariantFamilyGenotypes: [] }
+
 // actions
 
 export const loadProjectFamiliesContext = (
@@ -127,10 +129,10 @@ export const loadSingleSearchedVariant = ({ variantId, familyGuid }) => (dispatc
   return new HttpRequestHelper(url,
     (responseJson) => {
       dispatch({ type: RECEIVE_DATA, updatesById: responseJson })
-      dispatch({ type: RECEIVE_SEARCHED_VARIANTS, newValue: responseJson.searchedVariantIds })
+      dispatch({ type: RECEIVE_SEARCHED_VARIANTS, newValue: responseJson })
     },
     (e) => {
-      dispatch({ type: RECEIVE_SEARCHED_VARIANTS, error: e.message, newValue: [] })
+      dispatch({ type: RECEIVE_SEARCHED_VARIANTS, error: e.message, newValue: EMPTY_SEARCHED_VARIANTS })
     }).post()
 }
 
@@ -194,15 +196,17 @@ export const loadSearchedVariants = (
   new HttpRequestHelper(url,
     (responseJson) => {
       dispatch({ type: RECEIVE_DATA, updatesById: responseJson })
-      dispatch({ type: RECEIVE_SEARCHED_VARIANTS, newValue: responseJson.searchedVariantIds })
+      dispatch({ type: RECEIVE_SEARCHED_VARIANTS, newValue: responseJson })
       dispatch({ type: RECEIVE_SAVED_SEARCHES, updatesById: { searchesByHash: { [searchHash]: responseJson.search } } })
     },
     (e) => {
-      dispatch({ type: RECEIVE_SEARCHED_VARIANTS, error: e.message, newValue: [] })
+      dispatch({ type: RECEIVE_SEARCHED_VARIANTS, error: e.message, newValue: EMPTY_SEARCHED_VARIANTS })
     }).post(search)
 }
 
-export const unloadSearchResults = () => dispatch => dispatch({ type: RECEIVE_SEARCHED_VARIANTS, newValue: [] })
+export const unloadSearchResults = () => dispatch => dispatch(
+  { type: RECEIVE_SEARCHED_VARIANTS, newValue: EMPTY_SEARCHED_VARIANTS },
+)
 
 export const loadGeneBreakdown = searchHash => (dispatch, getState) => {
   if (!getState().searchGeneBreakdown[searchHash]) {
@@ -231,7 +235,10 @@ export const reducers = {
     REQUEST_MULTI_PROJECT_SEARCH_CONTEXT, RECEIVE_MULTI_PROJECT_SEARCH_CONTEXT,
   ),
   flattenCompoundHet: createSingleObjectReducer(UPDATE_COMPOUND_HET_DISPLAY),
-  searchedVariantIds: createSingleValueReducer(RECEIVE_SEARCHED_VARIANTS, []),
+  searchedVariantIds: createSingleValueReducer(RECEIVE_SEARCHED_VARIANTS, [], 'searchedVariantIds'),
+  searchedVariantFamilyGenotypes: createSingleValueReducer(
+    RECEIVE_SEARCHED_VARIANTS, [], 'searchedVariantFamilyGenotypes',
+  ),
   searchedVariantsLoading: loadingReducer(REQUEST_SEARCHED_VARIANTS, RECEIVE_SEARCHED_VARIANTS),
   searchGeneBreakdown: createObjectsByIdReducer(RECEIVE_SEARCH_GENE_BREAKDOWN, 'searchGeneBreakdown'),
   searchGeneBreakdownLoading: loadingReducer(REQUEST_SEARCH_GENE_BREAKDOWN, RECEIVE_SEARCH_GENE_BREAKDOWN),

@@ -436,11 +436,12 @@ def get_variants_response(request, saved_variants, response_variants=None, add_a
 
     variants = variants_by_id.values()
     family_guids = {family_guid for variant in variants for family_guid in variant.get('familyGuids', [])}
-    projects = Project.objects.filter(family__guid__in=family_guids).distinct()
+    all_family_guids = family_guids.union(*[variant.get('familyGuids', []) for variant in response_variants or []])
+    projects = Project.objects.filter(family__guid__in=all_family_guids).distinct()
     project = list(projects)[0] if len(projects) == 1 else None
 
     response.update(_get_variants_reference_data_response(
-        variants, genome_versions={genome_version} if genome_version else {p.genome_version for p in projects}, get_family_genes=include_individual_gene_scores,
+        response_variants or variants, genome_versions={genome_version} if genome_version else {p.genome_version for p in projects}, get_family_genes=include_individual_gene_scores,
     ))
 
     response.update(_parse_discovery_tags(variants_by_id, family_guids, request.user))
@@ -462,7 +463,7 @@ def get_variants_response(request, saved_variants, response_variants=None, add_a
         add_project_tag_types(response['projectsByGuid'])
 
     if add_all_context or request.GET.get(LOAD_FAMILY_CONTEXT_PARAM) == 'true':
-        families = Family.objects.filter(guid__in=family_guids)
+        families = Family.objects.filter(guid__in=all_family_guids)
         add_families_context(
             response, families, project_guid=project.guid if project else None, user=request.user, is_analyst=user_is_analyst(request.user),
             has_case_review_perm=bool(project) and has_case_review_permissions(project, request.user), include_igv=include_igv,
