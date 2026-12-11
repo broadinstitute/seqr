@@ -78,7 +78,9 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df = pd.concat([sv_df, existing_variants_df], ignore_index=True)
         df = sv_collapse(df, TRUVARI_PARAMS, one_call_per='sample_id')
 
-        df.attrs['max_key'] = int(existing_variants_df['key_'].max()) if len(existing_variants_df) else 0
+        df.attrs['max_key'] = (
+            int(existing_variants_df['key_'].max()) if len(existing_variants_df) else 0
+        )
         return df[df['cluster_id'].notna() | (df['sample_id'] != EXISTING_SAMPLE_ID)]
 
     def _load_existing_variants_df(self) -> pd.DataFrame:
@@ -105,17 +107,18 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df['CPX_TYPE'] = sv_detail.str['typeDetail']
         is_cpx_or_ctx = df['SVTYPE'].isin(['CPX', 'CTX'])
         df.loc[is_cpx_or_ctx, 'END2'] = df.loc[is_cpx_or_ctx, 'END']
-        cpx_breakpoints = df[sv_detail.str['cpxIntervals'].notna()].apply(
-            lambda row: [
-                pos
-                for interval in sv_detail[row.name]['cpxIntervals']
-                for pos in (interval['start'], interval['end'])
-                if pos not in (row['POS'], row['END2'])
-            ],
-            axis=1,
+        intervals = sv_detail.str['cpxIntervals'].explode().dropna()
+        starts = intervals.str['start']
+        ends = intervals.str['end']
+        pos = df.loc[intervals.index, 'POS']
+        df['POS2'] = (starts + ends - pos)[(starts == pos) | (ends == pos)]
+        end2 = df.loc[intervals.index, 'END2']
+        df['END'] = (starts + ends - end2)[
+            (starts == end2) | (ends == end2)
+        ].combine_first(
+            df['END'],
         )
-        df['POS2'] = cpx_breakpoints.str[0]
-        df.loc[cpx_breakpoints.index, 'END'] = cpx_breakpoints.str[1].fillna(df['END'])
+        df.loc[intervals.index, 'POS2'] = df['POS2'].fillna(df['POS'])
         breakpoints = sv_detail.str['additionalBreakpoints']
         df.loc[breakpoints.index, 'POS2'] = (
             breakpoints.str[0].str['pos'].fillna(df['POS2'])

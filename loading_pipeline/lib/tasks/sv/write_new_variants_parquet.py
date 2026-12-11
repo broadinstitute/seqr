@@ -105,12 +105,12 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
                 | {'rightInsLen': int(row['RIGHT_SVINSLEN'])},
                 axis=1,
             )
-        if 'CPX_TYPE' in df:
+        if 'CPX_DIR' in df:
             is_cpx = df['CPX_TYPE'].notna()
             df.loc[is_cpx, 'svDetail'] = df[is_cpx].apply(
                 lambda row: {
                     'cpxIntervals': self._cpx_intervals(row),
-                    'typeDetail': row['CPX_TYPE'].split('__')[0],
+                    'typeDetail': row['CPX_TYPE'],
                     'svLen': row['SVLEN'],
                 },
                 axis=1,
@@ -185,29 +185,29 @@ class WriteNewSvVariantsParquetTask(BaseWriteParquetFromVcfTask):
         end = int(row['END'])
         end2 = int(row['END2'])
         return {
-            'dDUP__POS': [
+            ('dDUP', 'POS'): [
                 {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
             ],
-            'dDUP__END': [
+            ('dDUP', 'END'): [
                 {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DUP'},
             ],
-            'dDUP__END_INVERTED': [
+            ('dDUP', 'END_INVERTED'): [
                 {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DUP'},
             ],
-            'dDUP_iDEL__POS': [
+            ('dDUP_iDEL', 'POS'): [
                 {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
                 {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DEL'},
             ],
-            'dDUP_iDEL__POS_INVERTED': [
+            ('dDUP_iDEL', 'POS_INVERTED'): [
                 {'chrom': chrom, 'start': pos2, 'end': row['POS'], 'type': 'DUP'},
                 {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DEL'},
             ],
-            'dDUP_iDEL__END': [
+            ('dDUP_iDEL', 'END'): [
                 {'chrom': chr2, 'start': end, 'end': end2, 'type': 'DUP'},
                 {'chrom': chrom, 'start': row['POS'], 'end': pos2, 'type': 'DEL'},
             ],
-            'dDUP_iDEL__END_INVERTED': [
+            ('dDUP_iDEL', 'END_INVERTED'): [
                 {'chrom': chr2, 'start': end2, 'end': end, 'type': 'DUP'},
                 {'chrom': chrom, 'start': row['POS'], 'end': pos2, 'type': 'DEL'},
             ],
-        }[row['CPX_TYPE']]
+        }[(row['CPX_TYPE'], row['CPX_DIR'])]

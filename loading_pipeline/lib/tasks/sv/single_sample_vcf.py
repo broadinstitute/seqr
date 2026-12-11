@@ -29,6 +29,7 @@ SV_INFO_FIELDS = {
     'BND_DEPTH': ('1', 'Integer'),
     'JUNCTION_QUAL': ('1', 'Integer'),
     'CHR2': ('1', 'String'),
+    'CPX_DIR': ('1', 'String'),
     'CPX_TYPE': ('1', 'String'),
     'END2': ('1', 'Integer'),
     'POS2': ('1', 'Integer'),
@@ -333,42 +334,27 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
 
         is_cpx = ~is_inversion & (pos_overlaps | end_overlaps)
         events.loc[is_cpx, 'SVTYPE'] = 'CPX'
-        events['CPX_TYPE'] = None
-        events.loc[is_cpx, 'CPX_TYPE'] = events['CPX_TYPE'].case_when(
-            [
-                (
-                    pos_overlaps
-                    & (events['END2'] > events['END'] + 1).where(
-                        inverted,
-                        events['END'] > events['END2'] + 1,
-                    ),
-                    'dDUP_iDEL__POS',
-                ),
-                (
-                    pos_overlaps
-                    & (
-                        ~end_overlaps
-                        | (
-                            events['POS'] - events['POS2']
-                            > (events['END'] - events['END2']).abs()
-                        )
-                    ),
-                    'dDUP__POS',
-                ),
-                (
-                    end_overlaps & (events['POS2'] > events['POS'] + 1),
-                    'dDUP_iDEL__END',
-                ),
-                (end_overlaps, 'dDUP__END'),
-            ],
+        events.loc[is_cpx, 'CPX_TYPE'] = 'dDUP'
+        is_ddup_idel = (
+            pos_overlaps
+            & (events['END2'] > events['END'] + 1).where(
+                inverted,
+                events['END'] > events['END2'] + 1,
+            )
+        ) | (end_overlaps & (events['POS2'] > events['POS'] + 1))
+        events.loc[is_cpx & is_ddup_idel, 'CPX_TYPE'] = 'dDUP_iDEL'
+        is_pos_dir = pos_overlaps & (
+            ~end_overlaps
+            | (events['POS'] - events['POS2'] > (events['END'] - events['END2']).abs())
         )
+        events.loc[is_cpx, 'CPX_DIR'] = is_pos_dir.map({True: 'POS', False: 'END'})
         events.loc[
-            is_cpx & inverted & (events['CPX_TYPE'] != 'dDUP__POS'),
-            'CPX_TYPE',
+            is_cpx & inverted & ~(is_pos_dir & ~is_ddup_idel),
+            'CPX_DIR',
         ] += '_INVERTED'
 
-        events.loc[is_cpx & pos_overlaps, 'SVLEN'] = events['POS'] - events['POS2']
-        events.loc[is_cpx & ~pos_overlaps, 'SVLEN'] = (
+        events.loc[is_cpx & is_pos_dir, 'SVLEN'] = events['POS'] - events['POS2']
+        events.loc[is_cpx & ~is_pos_dir, 'SVLEN'] = (
             events['END'] - events['END2']
         ).abs()
 
