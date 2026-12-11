@@ -185,7 +185,7 @@ def query_single_variant_handler(request, variant_id):
 
 def _process_variants(variants, families, request, add_all_context=False, add_locus_list_detail=False, genome_version=None):
     if not variants:
-        return {'searchedVariantIds': [], 'variantsById': {}}
+        return {'searchedVariantIds': [], 'searchedVariantFamilyGenotypes': [], 'variantsById': {}}
 
     variants = format_clickhouse_results(variants)
     flat_variants = _flatten_variants(variants)
@@ -197,6 +197,10 @@ def _process_variants(variants, families, request, add_all_context=False, add_lo
         add_locus_list_detail=add_locus_list_detail, genome_version=genome_version or families[0].project.genome_version)
     response_json['searchedVariantIds'] = [
         [v['variantId'] for v in variant] if isinstance(variant, list) else variant['variantId'] for variant in variants
+    ]
+    response_json['searchedVariantFamilyGenotypes'] = [
+        [{k: v[k] for k in ['familyGuids', 'genotypes'] if k in v} for v in variant] if isinstance(variant, list) else None
+        for variant in variants
     ]
 
     for saved_variant in response_json['savedVariantsByGuid'].values():
