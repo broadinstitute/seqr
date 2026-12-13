@@ -112,13 +112,14 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         starts = intervals.str['start']
         ends = intervals.str['end']
         pos = df.loc[intervals.index, 'POS']
-        df['POS2'] = (starts + ends - pos)[(starts == pos) | (ends == pos)]
         end2 = df.loc[intervals.index, 'END2']
-        df['END'] = (starts + ends - end2)[
-            (starts == end2) | (ends == end2)
-        ].combine_first(
-            df['END'],
-        )
+        pos_dist = (starts - pos).abs().clip(upper=(ends - pos).abs())
+        end2_dist = (starts - end2).abs().clip(upper=(ends - end2).abs())
+        is_pos_side = pos_dist < end2_dist
+        far_from_pos = starts.where((starts - pos).abs() > (ends - pos).abs(), ends)
+        far_from_end2 = starts.where((starts - end2).abs() > (ends - end2).abs(), ends)
+        df['POS2'] = far_from_pos[is_pos_side]
+        df['END'] = far_from_end2[~is_pos_side].combine_first(df['END'])
         df.loc[intervals.index, 'POS2'] = df['POS2'].fillna(df['POS'])
         breakpoints = sv_detail.str['additionalBreakpoints']
         df.loc[breakpoints.index, 'POS2'] = (
