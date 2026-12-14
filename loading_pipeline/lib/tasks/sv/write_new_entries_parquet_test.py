@@ -52,7 +52,7 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
             {
                 'variant_id': ['BND_chr1_6'],
                 'key_': [727],
-                'xpos_end': [5000180928],
+                'xpos_end': [5000020404],
                 'xpos': [1000180928],
                 'svType': [b'BND'],
                 'svDetail': [b'{}'],
@@ -92,10 +92,10 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                     'family_guid': 'family_2_1',
                     'sample_type': 'WGS',
                     'xpos': 1000180929,
-                    'xposEnd': 5000180929,  # truvari BND handling drops END when it is less than POS
+                    'xposEnd': 5000020404,
                     'liftedOverChrom': '1',
                     'liftedOverPos': 10368,
-                    'liftedOverEnd': 181044,
+                    'liftedOverEnd': 20404,
                     'filters': ['MaxDepth'],
                     'calls': [
                         {
@@ -120,7 +120,7 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                             'cn': None,
                             'gq': 389,
                             'pos': 180929,
-                            'end': 180929,
+                            'end': 20404,
                             'qs': 389,
                             'vf': [55, 25],
                             'pr': 12,
@@ -239,7 +239,7 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                             'jq': None,
                             'bd': 47,
                             'cipos': [0, 5],
-                            'ciend': None,
+                            'ciend': [0, 5],
                         },
                     ],
                     'sign': 1,

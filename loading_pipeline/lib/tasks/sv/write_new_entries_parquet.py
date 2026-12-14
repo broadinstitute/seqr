@@ -77,7 +77,9 @@ class WriteNewSvEntriesParquetTask(BaseWriteParquetFromVcfTask):
             df['END'] = df['END2'].mask(df['SVTYPE'] == 'INV').fillna(df['END'])
 
         id_map = (
-            df[df['cluster_id'].notna()].set_index('cluster_id')['ID'].to_dict()
+            df[df['cluster_id'].notna() & ~df['cluster_id'].duplicated()]
+            .set_index('cluster_id')['ID']
+            .to_dict()
             | existing_id_map
         )
 
