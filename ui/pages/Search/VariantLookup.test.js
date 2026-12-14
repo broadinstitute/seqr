@@ -32,7 +32,7 @@ const EXTERNAL_FAMILY_GUID = 'F000099_external'
 const CONTACT_EMAIL = 'vlm_contact@test.org'
 const CONTACT_MODAL_ID = `contactEmail-${CONTACT_EMAIL}`
 
-const renderLookupWithOpenContactEmail = async () => {
+const renderLookupWithOpenContactEmail = async (variantUpdates = {}) => {
   const store = configureStore([thunk])({
     ...STATE,
     individualsByGuid: {
@@ -45,7 +45,7 @@ const renderLookupWithOpenContactEmail = async () => {
     modal: { [CONTACT_MODAL_ID]: { open: true } },
   })
   mockFetchResponse({
-    variantsById: { [VARIANT.variantId]: { ...VARIANT, lookupFamilyGuids: [EXTERNAL_FAMILY_GUID] } },
+    variantsById: { [VARIANT.variantId]: { ...VARIANT, lookupFamilyGuids: [EXTERNAL_FAMILY_GUID], ...variantUpdates } },
   })
   const wrapper = mount(
     <Provider store={store}>
@@ -107,4 +107,12 @@ test('sends a variant lookup contact email after the confirm', async () => {
     subject: 'Edited subject',
     body: expect.stringContaining('Dear researcher,\n\nWe are interested in learning more about your 1 cases in seqr'),
   })
+})
+
+test('renders the genome version for opted out lookup families', async () => {
+  const { wrapper } = await renderLookupWithOpenContactEmail({
+    lookupFamilyGuids: ['F0_opted_out', 'F1_opted_out'], liftedFamilyGuids: ['F1_opted_out'],
+  })
+
+  expect(wrapper.find('LookupFamilyLayout').map(row => row.find('Label').first().text())).toEqual(['GRCh37', 'GRCh38'])
 })
