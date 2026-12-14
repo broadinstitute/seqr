@@ -309,6 +309,8 @@ class SingleSampleSvVCFTask(BaseSingleSampleVCFTask):
             .set_axis(tagged.index)
         )
         events = tagged[~starts_with_bracket]
+        if events.empty:
+            return events
 
         inverted = events['ALT'].str.endswith(']')
         same_contig = events['#CHROM'] == events['CHR2']

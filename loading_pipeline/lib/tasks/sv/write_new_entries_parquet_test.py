@@ -55,6 +55,9 @@ class WriteNewEntriesParquetTest(MockedDatarootTestCase):
                 'xpos_end': [5000180928],
                 'xpos': [1000180928],
                 'svType': [b'BND'],
+                'svDetail': [b'{}'],
+                'cipos': [5],
+                'ciend': [4],
             },
         ).to_parquet(existing_variants_path)
         worker = luigi.worker.Worker()

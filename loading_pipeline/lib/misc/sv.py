@@ -64,10 +64,12 @@ def sv_collapse(df, type_params, keep='first', one_call_per=None):
     #  - Adds one_call_per option and keeping best matches instead of first matches
     #  - Adds maxdist option: POS and END must each be within N bp of the base
 
-    is_sizeless = df['SVTYPE'].isin(['BND', 'CTX'])
-    is_sizeless |= (df['SVTYPE'] == 'INS') & df['SVLEN'].isna()
+    if 'SVLEN' not in df:
+        df['SVLEN'] = None
     df['QUAL'] = df['QUAL'].astype(int)
     df['END'] = df['END'].astype(int)
+    is_sizeless = df['SVTYPE'].isin(['BND', 'CTX'])
+    is_sizeless |= (df['SVTYPE'] == 'INS') & df['SVLEN'].isna()
     df['SVLEN'] = df['SVLEN'].fillna(df['END'] - df['POS'] + 1).astype(int).abs()
     df['SVLEN'] = df['SVLEN'].mask(is_sizeless)
     if 'CHR2' in df:
