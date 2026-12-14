@@ -71,7 +71,7 @@ SingleSampleVCFTask(1)...   SingleSampleVCFTask(N)
                          |_______________________________|
                                 |                              
                                 v
-                     WriteDeduplicatedSvVcfTask
+                  WriteDeduplicatedSvParquetTask
                                 |
                _________________+_________________          
                |                                 |          

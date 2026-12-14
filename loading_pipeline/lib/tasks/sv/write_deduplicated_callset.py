@@ -1,6 +1,5 @@
 import json
 import os
-from typing import ClassVar
 
 import luigi
 import luigi.util
@@ -35,8 +34,6 @@ TRUVARI_PARAMS = {
 
 @luigi.util.inherits(BaseLoadingRunParams)
 class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
-    OUTPUT_COMMAND_ARGS: ClassVar[list[str]] = ['concat', '-a']
-
     def complete(self) -> bool:
         if not super().complete():
             return False
@@ -107,8 +104,23 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df['CPX_TYPE'] = sv_detail.str['typeDetail']
         is_cpx_or_ctx = df['SVTYPE'].isin(['CPX', 'CTX'])
         df.loc[is_cpx_or_ctx, 'END2'] = df.loc[is_cpx_or_ctx, 'END']
-        is_supported_cpx = df['CPX_TYPE'].isin(['dDUP', 'dDUP_iDEL'])
-        intervals = sv_detail[is_supported_cpx].str['cpxIntervals'].explode().dropna()
+        self._assign_cpx_interval_positions(
+            df,
+            sv_detail[df['CPX_TYPE'].isin(['dDUP', 'dDUP_iDEL'])].str['cpxIntervals'],
+        )
+        breakpoints = sv_detail.str['additionalBreakpoints']
+        df.loc[breakpoints.index, 'POS2'] = (
+            breakpoints.str[0].str['pos'].fillna(df['POS2'])
+        )
+        df.loc[breakpoints.index, 'END'] = (
+            breakpoints.str[1].str['pos'].fillna(df['END'])
+        )
+
+        return df
+
+    @staticmethod
+    def _assign_cpx_interval_positions(df, cpx_intervals):
+        intervals = cpx_intervals.explode().dropna()
         starts = intervals.str['start']
         ends = intervals.str['end']
         is_unique = (
@@ -133,15 +145,6 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         df['POS2'] = far_from_pos[is_pos_side]
         df['END'] = far_from_end2[~is_pos_side].combine_first(df['END'])
         df.loc[intervals.index, 'POS2'] = df['POS2'].fillna(df['POS'])
-        breakpoints = sv_detail.str['additionalBreakpoints']
-        df.loc[breakpoints.index, 'POS2'] = (
-            breakpoints.str[0].str['pos'].fillna(df['POS2'])
-        )
-        df.loc[breakpoints.index, 'END'] = (
-            breakpoints.str[1].str['pos'].fillna(df['END'])
-        )
-
-        return df
 
     @staticmethod
     def _chrom_pos(xpos: pd.Series) -> tuple[pd.Series, pd.Series]:
