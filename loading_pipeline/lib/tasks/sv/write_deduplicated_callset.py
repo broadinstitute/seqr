@@ -111,10 +111,16 @@ class WriteDeduplicatedSvParquetTask(BaseWriteParquetFromVcfTask):
         intervals = sv_detail[is_supported_cpx].str['cpxIntervals'].explode().dropna()
         starts = intervals.str['start']
         ends = intervals.str['end']
-        is_unique = ~pd.DataFrame(
-            {'variant': intervals.index, 'start': starts, 'end': ends},
-        ).duplicated().to_numpy()
-        intervals, starts, ends = intervals[is_unique], starts[is_unique], ends[is_unique]
+        is_unique = (
+            ~pd.DataFrame(
+                {'variant': intervals.index, 'start': starts, 'end': ends},
+            )
+            .duplicated()
+            .to_numpy()
+        )
+        intervals = intervals[is_unique]
+        starts = starts[is_unique]
+        ends = ends[is_unique]
         pos = df.loc[intervals.index, 'POS']
         end2 = df.loc[intervals.index, 'END2']
         pos_dist = (starts - pos).abs().clip(upper=(ends - pos).abs())
