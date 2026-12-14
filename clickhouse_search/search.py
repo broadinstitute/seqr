@@ -605,8 +605,12 @@ def _get_valid_samples(families, dataset_type, sample_type, allow_no_samples):
 def _get_sample_metadata(individuals, affected_family_only, annotate_affected_males):
     skip_individual_guid = individuals.values('family__project_id').distinct().count() > 1
     family_array_kwargs = {'distinct': True}
+    sample_array_kwargs = {'distinct': True}
     if affected_family_only:
         family_array_kwargs['filter'] = Q(affected=Individual.AFFECTED_STATUS_AFFECTED)
+        sample_array_kwargs['filter'] = Q(
+            family__in=individuals.filter(affected=Individual.AFFECTED_STATUS_AFFECTED).values('family'),
+        )
     annotations = {
         'project_guids': ArrayAgg('family__project__guid', distinct=True),
         'family_guids': ArrayAgg('family__guid', **family_array_kwargs),
@@ -623,13 +627,9 @@ def _get_sample_metadata(individuals, affected_family_only, annotate_affected_ma
         annotations['samples'] = ArrayAgg(JSONObject(
             affected='affected', sex='sex', sample_id='individual_id', sample_type='active_datasets__sample_type',
             family_guid=F('family__guid'), individual_guid=F('guid'),
-        ), distinct=True)
+        ), **sample_array_kwargs)
 
-    sample_data = individuals.aggregate(**annotations)
-    if affected_family_only and sample_data.get('samples'):
-        family_guids = set(sample_data['family_guids'])
-        sample_data['samples'] = [s for s in sample_data['samples'] if s['family_guid'] in family_guids]
-    return sample_data
+    return individuals.aggregate(**annotations)
 
 
 def _get_sample_data(families, dataset_type, annotate_affected_males=False, allow_no_samples=False, inheritance_mode=None, inheritance_filter=None, has_location_filter=False):
