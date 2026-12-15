@@ -2,13 +2,14 @@ from collections import defaultdict
 from datetime import datetime
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.db.models import F, Q
+from google.api_core.exceptions import NotFound
 import gzip
 import json
 import os
 from tqdm import tqdm
 
 from seqr.models import Individual, Project, RnaSample, RnaSeqOutlier, RnaSeqTpm, RnaSeqSpliceOutlier
-from seqr.utils.file_utils import file_iter
+from seqr.utils.file_utils import file_iter, list_wildcard_match_files
 from seqr.utils.google_storage_utils import is_google_bucket_file_path, cp_file_from_gs
 from seqr.utils.logging_utils import SeqrLogger
 from seqr.utils.middleware import ErrorsWarningsException
@@ -367,6 +368,8 @@ def _load_rna_seq(data_type, file_path, user, sample_metadata_mapping=None, proj
     if is_google_bucket_file_path(file_path):
         try:
             cp_file_from_gs(file_path, file_dir)
+        except NotFound:
+            raise FileNotFoundError()
         except Exception as e:
             # re-raise so error is properly handled upstream
             raise ValueError(e)
@@ -403,7 +406,8 @@ def _load_rna_seq(data_type, file_path, user, sample_metadata_mapping=None, proj
         )
 
     if sample_guid_ids_to_load:
-        persist_temp_file(file_name_prefix, user, src_suffix='/*.json.gz')
+        for sample_guid in sample_guid_ids_to_load:
+            persist_temp_file(f'{file_name_prefix}/{sample_guid}.json.gz')
 
     return sorted(sample_guid_ids_to_load.keys()), file_name_prefix, info, warnings
 

@@ -123,16 +123,16 @@ def save_uploaded_file(request, process_records=None, allow_json=False):
     with gzip.open(serialized_file_path, 'wt') as f:
         json.dump(json_records, f)
 
-    persist_temp_file(file_name, request.user)
+    persist_temp_file(file_name)
 
     return uploaded_file_id, filename, json_records
 
 
-def persist_temp_file(file_name, user, src_suffix=''):
+def persist_temp_file(file_name):
     if not anvil_enabled():
         return
 
-    src_path = get_temp_file_path(f'{file_name}{src_suffix}', is_local=True)
+    src_path = get_temp_file_path(file_name, is_local=True)
     dest_path = get_temp_file_path(file_name, is_local=False)
     mv_file_to_gs(src_path, dest_path)
 
