@@ -24,7 +24,7 @@ GTF_DATA = [
     'chr1	HAVANA	gene	621059	622053	.	-	.	gene_id "ENSG00000284662.1_2"; gene_type "protein_coding"; gene_name "OR4F16"; level 2; hgnc_id "HGNC:15079"; havana_gene "OTTHUMG00000002581.3_2"; remap_status "full_contig"; remap_num_mappings 1; remap_target_status "overlap";\n',
     'chr1	HAVANA	transcript	621059	622053	.	-	.	gene_id "ENSG00000284662.1_2"; transcript_id "ENST00000332831.4_2"; '
     'gene_type "protein_coding"; gene_name "OR4F16"; transcript_type "protein_coding"; transcript_name "OR4F16-201"; level 2; '
-    'protein_id "ENSP00000329982.2"; transcript_support_level "NA"; hgnc_id "HGNC:15079"; tag "basic"; tag "MANE_Select"; tag "CCDS"; '
+    'protein_id "ENSP00000329982.2"; transcript_support_level "NA"; hgnc_id "HGNC:15079"; tag "basic"; tag "Ensembl_canonical"; tag "MANE_Select"; tag "CCDS"; '
     'ccdsid "CCDS41221.1"; havana_gene "OTTHUMG00000002581.3_2"; havana_transcript "OTTHUMT00000007334.3_2"; remap_num_mappings 1; '
     'remap_status "full_contig"; remap_target_status "overlap";\n',
     # feature_type is 'CDS'
@@ -90,6 +90,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
         self.assertEqual(trans_info.gene.gene_id, 'ENSG00000223972')
         self.assertEqual(trans_info.gene.gencode_release, 39)
         self.assertFalse(trans_info.is_mane_select)
+        self.assertFalse(trans_info.canonical)
         self.assertEqual(trans_info.refseqtranscript.refseq_id, 'NM_015658.4')
         trans_info = TranscriptInfo.objects.get(transcript_id='ENST00000332831')
         self.assertEqual(trans_info.start_grch37, 621059)
@@ -99,6 +100,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
         self.assertEqual(trans_info.gene.gene_id, 'ENSG00000284662')
         self.assertEqual(trans_info.gene.gencode_release, 39)
         self.assertTrue(trans_info.is_mane_select)
+        self.assertTrue(trans_info.canonical)
         self.assertEqual(trans_info.refseqtranscript.refseq_id, 'NR_122045.1')
 
     def _add_latest_responses(self):
@@ -203,7 +205,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             ('Done', None),
             ('Loaded 3 RefseqTranscript records', None),
             ('Skipped 1 records with unrecognized or duplicated transcripts', None),
-            ('Updated GeneInfo reference data from version "31" to version "39"', None),
+            ('Updated GeneInfo reference data from version "31" to version "39.1"', None),
             ('Reloading dictionary seqrdb_gene_ids', None),
             ('Done', None),
             ('Updated: GeneInfo', None),
@@ -227,3 +229,17 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             self.mock_open.return_value.__enter__.return_value.write.call_args.args[0],
             'gene_id,old_symbol,new_symbol\nENSG00000223972,DDX11L1,DDX11L1A',
         )
+
+    @responses.activate
+    def test_reload_current_gencode_release(self):
+        GeneInfo.objects.filter(gene_id='ENSG00000223972').update(gencode_release=39)
+        dv = DataVersions.objects.get(data_model_name='GeneInfo')
+        dv.version = '39'
+        dv.save()
+
+        call_command('update_all_reference_data')
+
+        self._has_expected_new_genes()
+        self.assertEqual(GeneInfo.objects.filter(gene_id='ENSG00000223972').count(), 1)
+        self._has_expected_new_transcripts()
+        self.assertEqual(DataVersions.objects.get(data_model_name='GeneInfo').version, '39.1')

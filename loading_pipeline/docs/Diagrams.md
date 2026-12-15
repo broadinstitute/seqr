@@ -55,7 +55,44 @@
                      LoadClickhouseEntries
 ```
 
-ClickHouse LSM-Tree
+# SV Pipeline flow, as of December 2026
+
+```
+               WriteMetadataForSvRunTask      
+                           |
+             ______________+____________             
+             |                         |
+             v                         v
+SingleSampleVCFTask(1)...   SingleSampleVCFTask(N)
+             |_________________________|             WriteExistingVariantsParquetTask
+                         |                                         |
+                         v                                         v
+               WriteCombinedSvVcf                   WriteExistingVariantsVcfTask
+                         |_________________________________________|
+                                |                              
+                                v
+                     WriteDeduplicatedSvVcfTask
+                                |
+               _________________+_________________          
+               |                                 |          
+               v                                 v
+     WriteNewSvEntriesParquetTask        WriteNewSvVariantsParquetTask
+               |_________________________________|
+                               |
+                               v
+                     RunSvPipelineTask (all parquets ready)
+                               |
+                               v
+                     WriteSuccessFileTask
+                               |
+                               v
+                     LoadClickhouseVariants
+                               |
+                               v
+                     LoadClickhouseEntries
+```
+
+# ClickHouse LSM-Tree
 
 ```
 ┌────────────────────────────────────────────────────────────┐

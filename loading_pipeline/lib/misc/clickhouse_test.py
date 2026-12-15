@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 from typing import ClassVar
 from unittest.mock import patch
 
@@ -11,8 +12,6 @@ from loading_pipeline.lib.core import DatasetType, ReferenceGenome
 from loading_pipeline.lib.core.environment import Env
 from loading_pipeline.lib.misc.clickhouse import (
     STAGING_CLICKHOUSE_DATABASE,
-    ClickHouseDictionary,
-    ClickHouseMaterializedView,
     ClickhouseReferenceDataset,
     ClickHouseTable,
     TableNameBuilder,
@@ -298,25 +297,6 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
                 TEST_RUN_ID,
             ),
         )
-        gcnv_variants_df = pd.DataFrame(
-            {
-                'key': [10, 11, 12, 13],
-                'variantId': [
-                    'suffix_1000_DEL',
-                    'suffix_1001_DUP',
-                    'suffix_1002_DEL',
-                    'suffix_1003_DUP',
-                ],
-            },
-        )
-        write_test_parquet(
-            gcnv_variants_df,
-            new_variants_parquet_path(
-                ReferenceGenome.GRCh38,
-                DatasetType.GCNV,
-                TEST_RUN_ID,
-            ),
-        )
 
         # New Entries Parquet
         df = pd.DataFrame(
@@ -383,99 +363,457 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
             ),
             schema,
         )
-        gcnv_entries_df = pd.DataFrame(
+
+        # SV New Variants Parquet
+        no_gnomad_svs = {'gnomad_svs': None}
+        df = pd.DataFrame(
             {
-                'project_guid': [
-                    'project_d',
-                    'project_d',
-                    'project_d',
-                ],
-                'family_guid': [
-                    'family_d1',
-                    'family_d2',
-                    'family_d3',
-                ],
+                'key': [727, 728, 729, 730, 731],
                 'variantId': [
-                    'suffix_1000_DEL',
-                    'suffix_1002_DEL',
-                    'suffix_1003_DUP',
+                    'DRAGEN:LOSS:chr1:413969-451000-3',
+                    'DRAGEN:INS:241:0:0:0:0:0-1',
+                    'DRAGEN:BND:413:0:1:1:1:0:1-2',
+                    'DRAGEN:BND:411:0:1:1:1:0:0-2',
+                    'DRAGEN:BND:433:0:1:0:0:0:1-4',
                 ],
-                'calls': [
+                'svType': ['DEL', 'INS', 'INV', 'CPX', 'CTX'],
+                'populations': [
+                    no_gnomad_svs,
+                    {
+                        'gnomad_svs': {
+                            'ac': 4.0,
+                            'af': 0.000032,
+                            'an': 125000.0,
+                            'het': 4.0,
+                            'hom': 63042.0,
+                            'id': 'gnomAD-SV_v3_BND_chr1_0001f5b7',
+                        },
+                    },
+                    no_gnomad_svs,
+                    no_gnomad_svs,
+                    no_gnomad_svs,
+                ],
+                'predictions': [
+                    {'strvctvre': 0.103},
+                    {'strvctvre': None},
+                    {'strvctvre': None},
+                    {'strvctvre': None},
+                    {'strvctvre': None},
+                ],
+                'sortedGeneConsequences': [
                     [
                         {
-                            'sampleId': 'sample_d1',
-                            'gt': 0,
-                            'cn': 2,
-                            'qs': 4,
-                            'defragged': False,
-                            'start': 100006937,
-                            'end': 100007881,
-                            'numExon': 2,
-                            'geneIds': ['ENSG00000117620', 'ENSG00000283761'],
-                            'newCall': False,
-                            'prevCall': True,
-                            'prevOverlap': False,
-                        },
-                        {
-                            'sampleId': 'sample_d11',
-                            'gt': 2,
-                            'cn': 0,
-                            'qs': 30,
-                            'defragged': False,
-                            'start': 100006937,
-                            'end': 100007881,
-                            'numExon': 2,
-                            'geneIds': ['ENSG00000117620', 'ENSG00000283761'],
-                            'newCall': True,
-                            'prevCall': False,
-                            'prevOverlap': False,
-                        },
-                    ],
-                    [
-                        {
-                            'sampleId': 'sample_d2',
-                            'gt': 0,
-                            'cn': 2,
-                            'qs': 5,
-                            'defragged': False,
-                            'start': 100017585,
-                            'end': 100023213,
-                            'numExon': 1,
-                            'geneIds': ['ENSG00000117620', 'ENSG00000283761'],
-                            'newCall': False,
-                            'prevCall': True,
-                            'prevOverlap': False,
+                            'geneId': 'ENSG00000173662',
+                            'majorConsequence': 'NEAREST_TSS',
+                            'transcriptId': 'ENST00000331433',
                         },
                     ],
                     [
                         {
-                            'sampleId': 'sample_d3',
-                            'gt': 1,
-                            'cn': 1,
-                            'qs': 20,
-                            'defragged': False,
-                            'start': 100017585,
-                            'end': 100023213,
-                            'numExon': 1,
-                            'geneIds': ['ENSG00000117620', 'ENSG00000283761'],
-                            'newCall': True,
-                            'prevCall': False,
-                            'prevOverlap': False,
+                            'geneId': 'ENSG00000173662',
+                            'majorConsequence': 'NEAREST_TSS',
+                            'transcriptId': 'ENST00000331433',
+                        },
+                    ],
+                    [
+                        {
+                            'geneId': 'ENSG00000173662',
+                            'majorConsequence': 'INV_SPAN',
+                            'transcriptId': 'ENST00000331433',
+                        },
+                    ],
+                    [
+                        {
+                            'geneId': 'ENSG00000173662',
+                            'majorConsequence': 'INTRONIC',
+                            'transcriptId': 'ENST00000331433',
+                        },
+                    ],
+                    [
+                        {
+                            'geneId': 'ENSG00000173662',
+                            'majorConsequence': 'LOF',
+                            'transcriptId': 'ENST00000331433',
                         },
                     ],
                 ],
-                'sign': [
-                    1,
-                    1,
-                    1,
+                'svDetail': [
+                    '{}',
+                    '{}',
+                    '{"flank": {"left": 6553995, "right": 6571024}}',
+                    '{"cpxIntervals": [{"chrom": "1", "start": 6558897, "end": 6559316, "type": "DUP"}], "typeDetail": "dDUP"}',
+                    '{"additionalBreakpoints": [{"chrom": "chr1", "pos": 6565013}, {"chrom": "chr9", "pos": 81330405}]}',
                 ],
             },
         )
         write_test_parquet(
-            gcnv_entries_df,
+            df,
+            new_variants_parquet_path(
+                ReferenceGenome.GRCh38,
+                DatasetType.SV,
+                TEST_RUN_ID,
+            ),
+        )
+
+        # SV New Entries Parquet
+        df = pd.DataFrame(
+            {
+                'project_guid': ['R0115_test_project2'] * 5,
+                'family_guid': ['family_2_1'] * 5,
+                'sample_type': ['WGS'] * 5,
+                'variantId': [
+                    'DRAGEN:BND:413:0:1:1:1:0:1-2',
+                    'DRAGEN:BND:433:0:1:0:0:0:1-4',
+                    'DRAGEN:LOSS:chr1:413969-451000-3',
+                    'DRAGEN:BND:411:0:1:1:1:0:0-2',
+                    'DRAGEN:INS:241:0:0:0:0:0-1',
+                ],
+                'xpos': [1000180929, 1000789479, 2030118442, 1000257660, 1004228405],
+                'xposEnd': [5000180929, 1224014481, 2030118625, 1000263666, 1004228405],
+                'liftedOverChrom': ['1', '1', '2', None, '1'],
+                'liftedOverPos': [10368, 724859, 30341308, None, 4288465],
+                'liftedOverEnd': [181044, 224202183, 30341491, 233417, 4288465],
+                'filters': [['MaxDepth'], [], [], [], []],
+                'calls': [
+                    [
+                        {
+                            'sampleId': 'RGP_164_1',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_2',
+                            'gt': 1,
+                            'cn': None,
+                            'gq': 389,
+                            'pos': 180929,
+                            'end': 180929,
+                            'qs': 389,
+                            'vf': [55, 25],
+                            'pr': 12,
+                            'sr': 18,
+                            'jq': 416,
+                            'bd': 45,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_3',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_4',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                    ],
+                    [
+                        {
+                            'sampleId': 'RGP_164_1',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_2',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_3',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_4',
+                            'gt': 1,
+                            'cn': None,
+                            'gq': 158,
+                            'pos': 789479,
+                            'end': 224014481,
+                            'qs': 688,
+                            'vf': [57, 33],
+                            'pr': 24,
+                            'sr': 26,
+                            'jq': None,
+                            'bd': 47,
+                            'cipos': [0, 5],
+                            'ciend': None,
+                        },
+                    ],
+                    [
+                        {
+                            'sampleId': 'RGP_164_1',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_2',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_3',
+                            'gt': 1,
+                            'cn': None,
+                            'gq': 4,
+                            'pos': 30118442,
+                            'end': 30118625,
+                            'qs': 301,
+                            'vf': [74, 26],
+                            'pr': 6,
+                            'sr': 26,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': [0, 2],
+                            'ciend': [0, 2],
+                        },
+                        {
+                            'sampleId': 'RGP_164_4',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                    ],
+                    [
+                        {
+                            'sampleId': 'RGP_164_1',
+                            'gt': 1,
+                            'cn': 3,
+                            'gq': None,
+                            'pos': 257660,
+                            'end': 263660,
+                            'qs': 293,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_2',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_3',
+                            'gt': 1,
+                            'cn': 3,
+                            'gq': None,
+                            'pos': 257667,
+                            'end': 263666,
+                            'qs': 260,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_4',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                    ],
+                    [
+                        {
+                            'sampleId': 'RGP_164_1',
+                            'gt': 1,
+                            'cn': None,
+                            'gq': 465,
+                            'pos': 4228405,
+                            'end': 4228405,
+                            'qs': 548,
+                            'vf': [43, 36],
+                            'pr': 23,
+                            'sr': 18,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_2',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_3',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                        {
+                            'sampleId': 'RGP_164_4',
+                            'gt': 0,
+                            'cn': None,
+                            'gq': None,
+                            'pos': None,
+                            'end': None,
+                            'qs': None,
+                            'vf': None,
+                            'pr': None,
+                            'sr': None,
+                            'jq': None,
+                            'bd': None,
+                            'cipos': None,
+                            'ciend': None,
+                        },
+                    ],
+                ],
+                'sign': [1] * 5,
+            },
+        )
+        write_test_parquet(
+            df,
             new_entries_parquet_path(
                 ReferenceGenome.GRCh38,
-                DatasetType.GCNV,
+                DatasetType.SV,
                 TEST_RUN_ID,
             ),
         )
@@ -576,15 +914,9 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
         )
         create_staging_tables(
             table_name_builder,
-            ClickHouseTable.for_dataset_type_atomic_entries_update(
-                DatasetType.SNV_INDEL,
-            ),
         )
         create_staging_materialized_views(
             table_name_builder,
-            ClickHouseMaterializedView.for_dataset_type_atomic_entries_update(
-                DatasetType.SNV_INDEL,
-            ),
         )
         stage_existing_project_partitions(
             table_name_builder,
@@ -593,9 +925,6 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
                 'project_b',
                 'project_d',  # Partition does not exist already.
             ],
-            ClickHouseTable.for_dataset_type_atomic_entries_update_project_partitioned(
-                DatasetType.SNV_INDEL,
-            ),
         )
         cursor.execute(
             f"""
@@ -705,16 +1034,10 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
         )
         refresh_materialized_views(
             table_name_builder,
-            ClickHouseMaterializedView.for_dataset_type_atomic_entries_update_refreshable(
-                DatasetType.SNV_INDEL,
-            ),
             staging=True,
         )
         replace_project_partitions(
             table_name_builder,
-            ClickHouseTable.for_dataset_type_atomic_entries_update_project_partitioned(
-                DatasetType.SNV_INDEL,
-            ),
             ['project_a', 'project_d'],
         )
         cursor.execute(
@@ -948,9 +1271,7 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
         )
         exchange_tables(
             table_name_builder,
-            ClickHouseTable.for_dataset_type_atomic_entries_update_unpartitioned(
-                DatasetType.SNV_INDEL,
-            ),
+            ClickHouseTable.atomic_entries_update_unpartitioned(),
         )
         cursor.execute(
             f"""
@@ -972,7 +1293,6 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
         )
         reload_dictionaries(
             table_name_builder,
-            ClickHouseDictionary.for_dataset_type(DatasetType.SNV_INDEL),
         )
         cursor.execute(
             f"""
@@ -1129,65 +1449,262 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
             ],
         )
 
-    def test_load_run_variants_gcnv(self):
+    def test_load_run_sv(self):
         load_run_variants(
             ReferenceGenome.GRCh38,
-            DatasetType.GCNV,
+            DatasetType.SV,
             TEST_RUN_ID,
         )
         cursor = connections['clickhouse_write'].cursor()
         cursor.execute(
             f"""
-           SELECT COUNT(*)
+           SELECT
+               key,
+               variantId,
+               populations,
+               predictions,
+               sortedGeneConsequences,
+               svType,
+               svDetail
            FROM
-           {Env.CLICKHOUSE_DATABASE}.`GRCh38/GCNV/variants_memory`
+           {Env.CLICKHOUSE_DATABASE}.`GRCh38/SV/variants_memory`
            """,  # nosec B608
         )
-        variants_disk_count = cursor.fetchone()[0]
-        self.assertEqual(variants_disk_count, 4)
+        variants_memory = cursor.fetchall()
+        no_gnomad_svs = ((0, Decimal(0), 0, 0, 0, ''),)
+        expected_variants = [
+            (
+                727,
+                'DRAGEN:LOSS:chr1:413969-451000-3',
+                no_gnomad_svs,
+                (Decimal('0.103'),),
+                [('ENSG00000173662', 'NEAREST_TSS', 'ENST00000331433')],
+                'DEL',
+                '{}',
+            ),
+            (
+                728,
+                'DRAGEN:INS:241:0:0:0:0:0-1',
+                (
+                    (
+                        4,
+                        Decimal('0.000032'),
+                        125000,
+                        4,
+                        63042,
+                        'gnomAD-SV_v3_BND_chr1_0001f5b7',
+                    ),
+                ),
+                (None,),
+                [('ENSG00000173662', 'NEAREST_TSS', 'ENST00000331433')],
+                'INS',
+                '{}',
+            ),
+            (
+                729,
+                'DRAGEN:BND:413:0:1:1:1:0:1-2',
+                no_gnomad_svs,
+                (None,),
+                [('ENSG00000173662', 'INV_SPAN', 'ENST00000331433')],
+                'INV',
+                '{"flank": {"left": 6553995, "right": 6571024}}',
+            ),
+            (
+                730,
+                'DRAGEN:BND:411:0:1:1:1:0:0-2',
+                no_gnomad_svs,
+                (None,),
+                [('ENSG00000173662', 'INTRONIC', 'ENST00000331433')],
+                'CPX',
+                '{"cpxIntervals": [{"chrom": "1", "start": 6558897, "end": 6559316, "type": "DUP"}], "typeDetail": "dDUP"}',
+            ),
+            (
+                731,
+                'DRAGEN:BND:433:0:1:0:0:0:1-4',
+                no_gnomad_svs,
+                (None,),
+                [('ENSG00000173662', 'LOF', 'ENST00000331433')],
+                'CTX',
+                '{"additionalBreakpoints": [{"chrom": "chr1", "pos": 6565013}, {"chrom": "chr9", "pos": 81330405}]}',
+            ),
+        ]
+        self.assertCountEqual(variants_memory, expected_variants)
         cursor.execute(
             f"""
-           SELECT COUNT(*)
+           SELECT
+               key,
+               variantId,
+               populations,
+               predictions,
+               sortedGeneConsequences,
+               svType,
+               svDetail
            FROM
-           {Env.CLICKHOUSE_DATABASE}.`GRCh38/GCNV/variants_disk`
+           {Env.CLICKHOUSE_DATABASE}.`GRCh38/SV/variants_disk`
            """,  # nosec B608
         )
-        variants_disk_count = cursor.fetchone()[0]
-        self.assertEqual(variants_disk_count, 4)
-        cursor.execute(
-            f"""
-           SELECT COUNT(*)
-           FROM
-           {Env.CLICKHOUSE_DATABASE}.`GRCh38/GCNV/key_lookup`
-           """,  # nosec B608
-        )
-        key_lookup_count = cursor.fetchone()[0]
-        self.assertEqual(key_lookup_count, 4)
-
-    def test_load_run_entries_gcnv(self):
-        load_run_variants(
-            ReferenceGenome.GRCh38,
-            DatasetType.GCNV,
-            TEST_RUN_ID,
-        )
+        variants_disk = cursor.fetchall()
+        self.assertCountEqual(variants_disk, expected_variants)
 
         load_run_entries(
             ReferenceGenome.GRCh38,
-            DatasetType.GCNV,
+            DatasetType.SV,
             TEST_RUN_ID,
-            ['project_d'],
-            ['family_d1', 'family_d2'],
+            ['R0115_test_project2'],
+            ['family_2_1'],
         )
-        cursor = connections['clickhouse_write'].cursor()
         cursor.execute(
             f"""
-           SELECT COUNT(*)
+           SELECT
+               key,
+               project_guid,
+               family_guid,
+               sample_type,
+               xpos,
+               xposEnd,
+               liftedOverChrom,
+               liftedOverPos,
+               liftedOverEnd,
+               filters,
+               calls,
+               geneId_ids,
+               sign
            FROM
-           {Env.CLICKHOUSE_DATABASE}.`GRCh38/GCNV/entries`
+           {Env.CLICKHOUSE_DATABASE}.`GRCh38/SV/entries`
+           WHERE key = 727
            """,  # nosec B608
         )
-        entries_count = cursor.fetchone()[0]
-        self.assertEqual(entries_count, 3)
+        entries = cursor.fetchall()
+        self.assertEqual(
+            entries,
+            [
+                (
+                    727,
+                    'R0115_test_project2',
+                    'family_2_1',
+                    'WGS',
+                    2030118442,
+                    2030118625,
+                    '2',
+                    30341308,
+                    30341491,
+                    [],
+                    [
+                        (
+                            'RGP_164_1',
+                            'REF',
+                            None,
+                            None,
+                            None,
+                            [],
+                            None,
+                            None,
+                            None,
+                            None,
+                            [],
+                            [],
+                            None,
+                            None,
+                        ),
+                        (
+                            'RGP_164_2',
+                            'REF',
+                            None,
+                            None,
+                            None,
+                            [],
+                            None,
+                            None,
+                            None,
+                            None,
+                            [],
+                            [],
+                            None,
+                            None,
+                        ),
+                        (
+                            'RGP_164_3',
+                            'HET',
+                            None,
+                            4,
+                            301,
+                            [74, 26],
+                            6,
+                            26,
+                            None,
+                            None,
+                            [0, 2],
+                            [0, 2],
+                            30118442,
+                            30118625,
+                        ),
+                        (
+                            'RGP_164_4',
+                            'REF',
+                            None,
+                            None,
+                            None,
+                            [],
+                            None,
+                            None,
+                            None,
+                            None,
+                            [],
+                            [],
+                            None,
+                            None,
+                        ),
+                    ],
+                    [],
+                    1,
+                ),
+            ],
+        )
+        cursor.execute(
+            f"""
+           SELECT project_guid, key, sample_type, sum(het_samples), sum(hom_samples)
+           FROM
+           {Env.CLICKHOUSE_DATABASE}.`GRCh38/SV/project_gt_stats`
+           WHERE project_guid = 'R0115_test_project2'
+           GROUP BY project_guid, key, sample_type
+           """,  # nosec B608
+        )
+        project_gt_stats = cursor.fetchall()
+        self.assertCountEqual(
+            project_gt_stats,
+            [
+                ('R0115_test_project2', 727, 'WGS', 1, 0),
+                ('R0115_test_project2', 728, 'WGS', 1, 0),
+                ('R0115_test_project2', 729, 'WGS', 1, 0),
+                ('R0115_test_project2', 730, 'WGS', 2, 0),
+                ('R0115_test_project2', 731, 'WGS', 1, 0),
+            ],
+        )
+        cursor.execute(
+            f"""
+           SELECT *
+           FROM
+           {Env.CLICKHOUSE_DATABASE}.`GRCh38/SV/gt_stats`
+           """,  # nosec B608
+        )
+        gt_stats = cursor.fetchall()
+        expected_gt_stats = [
+            (727, 0, 1, 0, 0, 0, 0),
+            (728, 0, 1, 0, 0, 0, 0),
+            (729, 0, 1, 0, 0, 0, 0),
+            (730, 0, 2, 0, 0, 0, 0),
+            (731, 0, 1, 0, 0, 0, 0),
+        ]
+        self.assertCountEqual(gt_stats, expected_gt_stats)
+        cursor.execute(
+            f"""
+           SELECT *
+           FROM
+           {Env.CLICKHOUSE_DATABASE}.`GRCh38/SV/gt_stats_dict`
+           """,  # nosec B608
+        )
+        gt_stats_dict = cursor.fetchall()
+        self.assertCountEqual(gt_stats_dict, expected_gt_stats)
 
     def test_delete_families(self):
         table_name_builder = TableNameBuilder(
@@ -1212,9 +1729,6 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
         )
         refresh_materialized_views(
             table_name_builder,
-            ClickHouseMaterializedView.for_dataset_type_atomic_entries_update_refreshable(
-                DatasetType.SNV_INDEL,
-            ),
             staging=False,
         )
         cursor.execute(
@@ -1296,9 +1810,6 @@ class ClickhouseTest(MockedDatarootTestCase, ClickhouseSchemaTestCase):
         )
         refresh_materialized_views(
             table_name_builder,
-            ClickHouseMaterializedView.for_dataset_type_atomic_entries_update_refreshable(
-                DatasetType.SNV_INDEL,
-            ),
             staging=False,
         )
         cursor.execute(

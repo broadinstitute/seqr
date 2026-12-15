@@ -353,6 +353,12 @@
       "score": 0.11
     }
 }, {
+    "model": "clickhouse_search.alphagenomeallvariants",
+    "pk": "1-38724419-T-G",
+    "fields": {
+      "score": 18.6
+    }
+}, {
     "model": "clickhouse_search.gnomadnoncodingconstraintallvariantssnvindel",
     "pk": 1,
     "fields": {
@@ -1279,7 +1285,7 @@
       ]
     }
 }, {
-    "model": "clickhouse_search.variantssv",
+    "model": "clickhouse_search.variantsgatksv",
     "pk": 12,
     "fields": {
       "key": 12,
@@ -1307,7 +1313,7 @@
       "sv_source_detail": [null]
     }
 }, {
-    "model": "clickhouse_search.variantssv",
+    "model": "clickhouse_search.variantsgatksv",
     "pk": 13,
     "fields": {
       "key": 13,
@@ -1335,7 +1341,7 @@
       "sv_source_detail": [4]
     }
 }, {
-    "model": "clickhouse_search.variantssv",
+    "model": "clickhouse_search.variantsgatksv",
     "pk": 14,
     "fields": {
       "key": 14,
@@ -1364,7 +1370,7 @@
       "sv_source_detail": [null]
     }
 }, {
-    "model": "clickhouse_search.variantssv",
+    "model": "clickhouse_search.variantsgatksv",
     "pk": 15,
     "fields": {
       "key": 15,
@@ -1392,7 +1398,7 @@
       "sv_source_detail": [null]
     }
 }, {
-    "model": "clickhouse_search.entriessv",
+    "model": "clickhouse_search.entriesgatksv",
     "pk": 24,
     "fields": {
       "key": 12,
@@ -1409,7 +1415,7 @@
       ]
     }
 }, {
-    "model": "clickhouse_search.entriessv",
+    "model": "clickhouse_search.entriesgatksv",
     "pk": 25,
     "fields": {
       "key": 13,
@@ -1426,7 +1432,7 @@
       ]
     }
 }, {
-    "model": "clickhouse_search.entriessv",
+    "model": "clickhouse_search.entriesgatksv",
     "pk": 26,
     "fields": {
       "key": 14,
@@ -1443,7 +1449,7 @@
       ]
     }
 }, {
-    "model": "clickhouse_search.entriessv",
+    "model": "clickhouse_search.entriesgatksv",
     "pk": 27,
     "fields": {
       "key": 15,
@@ -1460,7 +1466,7 @@
       ]
     }
 }, {
-    "model": "clickhouse_search.keylookupsv",
+    "model": "clickhouse_search.keylookupgatksv",
     "pk": 1,
     "fields": {
       "key": 15,
@@ -1609,8 +1615,8 @@
       "filters": [],
       "sign": 1,
       "calls": [
-        ["HG00731", 2, 4, 13, true, 38717327, 38719636, 3, ["ENSG00000275023"], true, false, false],
-        ["HG00732", 1, 3, 7, false, 38717327, 38719636, 3, ["ENSG00000275023"], false, false, true],
+        ["HG00731", 2, 4, 130, true, 38717327, 38719636, 3, ["ENSG00000275023"], true, false, false],
+        ["HG00732", 1, 3, 70, false, 38717327, 38719636, 3, ["ENSG00000275023"], false, false, true],
         ["HG00733", null, null, null, null, null, null, null, [], null, null, null]
       ]
     }
@@ -1625,9 +1631,9 @@
       "filters": [],
       "sign": 1,
       "calls": [
-        ["HG00733", 1, 3, 29, false, 38721781, 38734440, 7, ["ENSG00000275023", "ENSG00000277258", "ENSG00000277972"], false, true, false],
+        ["HG00733", 1, 3, 290, false, 38721781, 38734440, 7, ["ENSG00000275023", "ENSG00000277258", "ENSG00000277972"], false, true, false],
         ["HG00732", null, null, null, null, null, null, null, [], null, null, null],
-        ["HG00731", 1, 3, 28, false, 38721781, 38735703, 7, ["ENSG00000275023", "ENSG00000277258", "ENSG00000277972"], false, true, false]
+        ["HG00731", 1, 3, 280, false, 38721781, 38735703, 7, ["ENSG00000275023", "ENSG00000277258", "ENSG00000277972"], false, true, false]
       ]
     }
 }, {
@@ -1686,8 +1692,8 @@
       "filters": [],
       "sign": 1,
       "calls": [
-        ["HG00731", 1, 3, 28, false, 38721781, 38735703, 7, ["ENSG00000275023", "ENSG00000277258", "ENSG00000277972"], false, true, false],
-        ["HG00733", 1, 3, 29, false, 38721781, 38734440, 7, ["ENSG00000275023", "ENSG00000277258", "ENSG00000277972"], false, true, false]
+        ["HG00731", 1, 3, 280, false, 38721781, 38735703, 7, ["ENSG00000275023", "ENSG00000277258", "ENSG00000277972"], false, true, false],
+        ["HG00733", 1, 3, 290, false, 38721781, 38734440, 7, ["ENSG00000275023", "ENSG00000277258", "ENSG00000277972"], false, true, false]
       ]
     }
 }, {
@@ -1797,10 +1803,62 @@
       "phenotype_map_method": "3"
   }
 }, {
+    "model": "reference_data.transcriptinfo",
+    "pk": 100,
+    "fields": {
+        "gene_id": 60,
+        "transcript_id": "ENST00000383791",
+        "is_mane_select": true,
+        "canonical": false,
+        "chrom_grch38": "1",
+        "start_grch38": 11785723,
+        "end_grch38": 11806455,
+        "strand_grch38": "-"
+    }
+}, {
+    "model": "reference_data.transcriptinfo",
+    "pk": 101,
+    "fields": {
+        "gene_id": 60,
+        "transcript_id": "ENST00000408919",
+        "is_mane_select": false,
+        "canonical": true,
+        "chrom_grch38": "1",
+        "start_grch38": 11785723,
+        "end_grch38": 11806455,
+        "strand_grch38": "-"
+    }
+}, {
+    "model": "reference_data.transcriptinfo",
+    "pk": 102,
+    "fields": {
+        "gene_id": 61,
+        "transcript_id": "ENST00000234626",
+        "is_mane_select": true,
+        "canonical": true,
+        "chrom_grch38": "1",
+        "start_grch38": 91500851,
+        "end_grch38": 91525764,
+        "strand_grch38": "+"
+    }
+}, {
+    "model": "reference_data.transcriptinfo",
+    "pk": 103,
+    "fields": {
+        "gene_id": 70,
+        "transcript_id": "ENST00000619216",
+        "is_mane_select": true,
+        "canonical": true,
+        "chrom_grch38": "17",
+        "start_grch38": 38717636,
+        "end_grch38": 38724781,
+        "strand_grch38": "+"
+    }
+}, {
     "model": "reference_data.geneconstraint",
     "pk": 100,
     "fields": {
-        "gene": 60,
+        "transcript": 100,
         "mis_z": -0.7773,
         "mis_z_rank": 1,
         "louef": 1.606,
@@ -1812,7 +1870,7 @@
     "model": "reference_data.geneconstraint",
     "pk": 101,
     "fields": {
-        "gene": 61,
+        "transcript": 102,
         "mis_z": -0.7773,
         "mis_z_rank": 3,
         "louef": 1.606,
@@ -1824,13 +1882,25 @@
     "model": "reference_data.geneconstraint",
     "pk": 102,
     "fields": {
-        "gene": 70,
+        "transcript": 103,
         "mis_z": -0.7773,
         "mis_z_rank": 2,
         "louef": 1.606,
         "louef_rank": 0,
-        "pLI": 0.00090576,
-        "pLI_rank": 1
+        "pLI": null,
+        "pLI_rank": 3
+    }
+}, {
+    "model": "reference_data.geneconstraint",
+    "pk": 103,
+    "fields": {
+        "transcript": 101,
+        "mis_z": 2.1543,
+        "mis_z_rank": 3,
+        "louef": 0.1,
+        "louef_rank": 3,
+        "pLI": 0.99,
+        "pLI_rank": 0
     }
 }, {
     "model": "seqr.phenotypeprioritization",
