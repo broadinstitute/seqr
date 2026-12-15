@@ -1,3 +1,4 @@
+import io
 import json
 import mock
 import os
@@ -5,6 +6,7 @@ from copy import deepcopy
 from datetime import datetime
 from django.contrib.auth.models import Group
 from django.urls.base import reverse
+from urllib.parse import quote_plus
 import responses
 
 from seqr.models import Project, RnaSeqTpm, RnaSeqSpliceOutlier, RnaSeqOutlier, RnaSample, Family
@@ -992,11 +994,14 @@ class ProjectAPITest(object):
             'counts', 'rare_disease_samples_with_this_junction', 'rare_disease_samples_total',
         )))
 
+    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
     @mock.patch('seqr.views.utils.permissions_utils.PM_USER_GROUP')
+    @mock.patch('seqr.utils.file_utils.open')
     @mock.patch('seqr.utils.file_utils.gzip.open')
     @mock.patch('seqr.utils.file_utils.os.path.isfile')
-    @mock.patch('seqr.utils.file_utils.subprocess.Popen')
-    def _test_load_rna_seq_sample_data(self, data_type, mock_subprocess, mock_does_file_exist, mock_open, mock_pm_group, sample_guid=None, parsed_file_data=None, model_cls=None,  mismatch_field='p_value', invalid_format_field=None, row_id=None, additional_logs=None, **kwargs):
+    @responses.activate
+    def _test_load_rna_seq_sample_data(self, data_type, mock_does_file_exist, mock_gzip_open, mock_open, mock_pm_group, sample_guid=None, parsed_file_data=None, model_cls=None,  mismatch_field='p_value', invalid_format_field=None, row_id=None, additional_logs=None, **kwargs):
+        mock_gzip_open.side_effect = lambda f, mode: io.StringIO(f.read().decode())
         url = reverse(load_rna_seq_sample_data, args=[sample_guid])
         self.check_manager_login(url)
 
@@ -1005,9 +1010,8 @@ class ProjectAPITest(object):
         parsed_file_lines = parsed_file_data[sample_guid].strip().split('\n')
 
         file_name = f'{self.TEMP_DIR}/rna_sample_data__{data_type}__2020-04-15T00:00:00'
-        self._set_file_not_found(
-            f'{file_name}/{sample_guid}.json.gz', mock_does_file_exist, mock_open,
-        )
+        sample_file = f'{file_name}/{sample_guid}.json.gz'
+        self._set_file_not_found(sample_file, mock_does_file_exist, mock_open)
 
         body = {'fileName': file_name, 'dataType': data_type}
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
@@ -1015,15 +1019,13 @@ class ProjectAPITest(object):
         self.assertDictEqual(response.json(), {'error': 'Data for this sample was not properly parsed. Please re-upload the data'})
         self.assert_json_logs(self.manager_user, [
             ('Loading outlier data for NA19675_1', None),
-            *not_found_logs,
             (f'No saved temp data found for {sample_guid} with file prefix {file_name}', {
                 'severity': 'ERROR', '@type': 'type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent',
             }),
         ])
 
-        mock_subprocess.reset_mock()
-        mock_subprocess.return_value.wait.return_value = 0
-        self._set_file_iter(parsed_file_lines, mock_subprocess, mock_does_file_exist, mock_open)
+        responses.calls.reset()
+        self._set_file_iter(sample_file, parsed_file_lines, mock_does_file_exist, mock_open)
 
         self.reset_logs()
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
@@ -1034,14 +1036,18 @@ class ProjectAPITest(object):
         self.assertSetEqual({model.sample.guid for model in models}, {sample_guid})
         self.assertTrue(all(model.sample.is_active for model in models))
 
-        subprocess_logs = self._get_expected_read_file_subprocess_calls([
-            f'gsutil ls gs://seqr-scratch-temp/{file_name}/{sample_guid}.json.gz',
-            f'gsutil cat gs://seqr-scratch-temp/{file_name}/{sample_guid}.json.gz | gunzip -c -q - ',
-        ], mock_subprocess)
+        if self.TEMP_DIR.startswith('gs://'):
+            self.assertListEqual([call.request.url for call in responses.calls], [
+                f'https://mock-storage.googleapis.com/storage/v1/b/seqr-scratch-temp/o/gs%3A%2F%2Fseqr-scratch-temp%2Frna_sample_data__{data_type}__2020-04-15T00%3A00%3A00%2F{sample_guid}.json.gz?fields=name&prettyPrint=false',
+                f'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-scratch-temp/o/gs%3A%2F%2Fseqr-scratch-temp%2Frna_sample_data__{data_type}__2020-04-15T00%3A00%3A00%2F{sample_guid}.json.gz?alt=media',
+            ])
+            mock_open.assert_not_called()
+        else:
+            self.assertEqual(len(responses.calls), 0)
+            mock_open.assert_called_once_with(sample_file, 'rb')
 
         self.assert_json_logs(self.manager_user, [
             ('Loading outlier data for NA19675_1', None),
-            *subprocess_logs,
             *(additional_logs or []),
             (f'create {model_cls.__name__}s', {'dbUpdate': {
                 'dbEntity': model_cls.__name__, 'numEntities': models.count(), 'parentEntityIds': [sample_guid],
@@ -1050,7 +1056,7 @@ class ProjectAPITest(object):
         ])
 
         mismatch_row = {**json.loads(parsed_file_lines[0]), mismatch_field: '0.05'}
-        self._set_file_iter(parsed_file_lines + [json.dumps(mismatch_row)], mock_subprocess, mock_does_file_exist, mock_open)
+        self._set_file_iter(sample_file, parsed_file_lines + [json.dumps(mismatch_row)], mock_does_file_exist, mock_open)
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 400)
         self.assertDictEqual(response.json(), {
@@ -1059,13 +1065,13 @@ class ProjectAPITest(object):
 
         if invalid_format_field:
             invalid_row = {**json.loads(parsed_file_lines[0]), invalid_format_field: 'Unknown'}
-            self._set_file_iter([json.dumps(invalid_row)], mock_subprocess, mock_does_file_exist, mock_open)
+            self._set_file_iter(sample_file, [json.dumps(invalid_row)], mock_does_file_exist, mock_open)
             response = self.client.post(url, content_type='application/json', data=json.dumps(body))
             self.assertEqual(response.status_code, 400)
             self.assertDictEqual(response.json(), {'error': f'Invalid "{invalid_format_field}" values: Unknown'})
 
         # Test manager access to AnVIL external projects
-        self._set_file_iter([], mock_subprocess, mock_does_file_exist, mock_open)
+        self._set_file_iter(sample_file, [], mock_does_file_exist, mock_open)
         Family.objects.filter(id=1).update(project_id=4)
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 200 if self.CLICKHOUSE_HOSTNAME else 403)
@@ -1079,14 +1085,14 @@ class ProjectAPITest(object):
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 403)
 
-        self._set_file_iter([], mock_subprocess, mock_does_file_exist, mock_open)
+        self._set_file_iter(sample_file, [], mock_does_file_exist, mock_open)
         self.login_data_manager_user()
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 200)
 
         mock_pm_group.resolve_expression.return_value = 'project-managers'
         mock_pm_group.__eq__.side_effect = lambda s: s == 'project-managers'
-        self._set_file_iter([], mock_subprocess, mock_does_file_exist, mock_open)
+        self._set_file_iter(sample_file, [], mock_does_file_exist, mock_open)
         self.login_pm_user()
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 200)
@@ -1105,8 +1111,9 @@ class ProjectAPITest(object):
         file_iter.return_value = stdout
 
     @classmethod
-    def _set_file_iter(cls, stdout, mock_subprocess, mock_does_file_exist, mock_open):
-        cls._set_local_file_iter(None, stdout, mock_does_file_exist, mock_open)
+    def _set_file_iter(cls, file, stdout, mock_does_file_exist, mock_open):
+        mock_does_file_exist.return_value = True
+        mock_open.return_value = io.BytesIO(''.join(f'{row}\n' for row in stdout).encode())
 
 
 BASE_COLLABORATORS = [
@@ -1240,6 +1247,11 @@ class AnvilProjectAPITest(AnvilAuthenticationTestCase, ProjectAPITest):
             f'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-scratch-temp/o/{file_name}?alt=media',
             status=404,
         )
+        responses.add(
+            responses.GET,
+            f'https://mock-storage.googleapis.com/storage/v1/b/seqr-scratch-temp/o/{quote_plus(file_name)}?fields=name&prettyPrint=false',
+            status=404,
+        )
 
     @classmethod
     def _set_local_file_iter(cls, file, *args, **kwargs):
@@ -1251,9 +1263,14 @@ class AnvilProjectAPITest(AnvilAuthenticationTestCase, ProjectAPITest):
         super()._set_local_file_iter(file, *args, **kwargs)
 
     @classmethod
-    def _set_file_iter(cls, stdout, mock_subprocess, mock_does_file_exist, mock_open):
-        mock_does_file_exist = mock.MagicMock()
-        mock_does_file_exist.wait.return_value = 0
-        mock_file_iter = mock.MagicMock()
-        mock_file_iter.stdout = [row.encode('utf-8') for row in stdout]
-        mock_subprocess.side_effect = [mock_does_file_exist, mock_file_iter, mock_does_file_exist]
+    def _set_file_iter(cls, file, stdout, mock_does_file_exist, mock_open):
+        responses.add(
+            responses.GET,
+            f'https://mock-storage.googleapis.com/storage/v1/b/seqr-scratch-temp/o/{quote_plus(file)}?fields=name&prettyPrint=false',
+            json={},
+        )
+        responses.add(
+            responses.GET,
+            f'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-scratch-temp/o/{quote_plus(file)}?alt=media',
+            body=''.join(f'{row}\n' for row in stdout),
+        )
