@@ -11,7 +11,7 @@ import re
 import requests
 
 from clickhouse_search.search import get_variant_details_queryset
-from seqr.utils.google_storage_utils import is_google_bucket_file_path, does_gs_file_exist
+from seqr.utils.google_storage_utils import is_google_bucket_file_path, get_gs_files
 from seqr.utils.logging_utils import SeqrLogger
 from seqr.utils.middleware import ErrorsWarningsException
 
@@ -434,7 +434,7 @@ def gregor_export(request):
     file_path = request_json['deliveryPath']
     if not is_google_bucket_file_path(file_path):
         raise ErrorsWarningsException(['Delivery Path must be a valid google bucket path (starts with gs://)'])
-    if not does_gs_file_exist(file_path):
+    if not any(get_gs_files(file_path, max_results=1)):
         raise ErrorsWarningsException(['Invalid Delivery Path: folder not found'])
 
     projects = get_internal_projects().filter(

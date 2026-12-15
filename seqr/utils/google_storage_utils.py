@@ -45,17 +45,17 @@ def mv_file_to_gs(local_path, gs_path):
     blob = _get_gs_blob(gs_path)
     blob.upload_from_filename(local_path)
     os.remove(local_path)
-    
-    
+
+
 def cp_file_from_gs(gs_path, local_dir):
     blob = _get_gs_blob(gs_path)
     local_path = os.path.join(local_dir, os.path.basename(blob.name))
     blob.download_to_filename(local_path)
 
 
-def get_gs_files(gs_path):
+def get_gs_files(gs_path, **kwargs):
     bucket, prefix = _parse_gs_path(gs_path.rstrip('/'))
-    return [f'gs://{bucket.name}/{blob.name}' for blob in bucket.list_blobs(prefix=f'{prefix}/')]
+    return [f'gs://{bucket.name}/{blob.name}' for blob in bucket.list_blobs(prefix=f'{prefix}/', **kwargs)]
 
 
 def get_gs_wildcard_match_files(gs_path):

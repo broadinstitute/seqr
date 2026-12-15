@@ -1,6 +1,7 @@
 from django.urls.base import reverse
 import json
 import mock
+import os
 import responses
 from settings import AIRTABLE_URL
 
@@ -809,11 +810,13 @@ class ReportAPITest(AirtableTest):
         self.assertEqual(response.json()['errors'],
                          ['Discovery variant(s) 1-248367227-TC-T, MT-14783-T-C in family fam14 have no associated gene'])
 
+    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch('seqr.utils.google_storage_utils.os.remove', lambda *args: True)
+    @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
     @mock.patch('seqr.views.apis.report_api.GREGOR_DATA_MODEL_URL', MOCK_DATA_MODEL_URL)
     @mock.patch('seqr.views.apis.report_api.datetime')
     @mock.patch('seqr.views.utils.export_utils.open')
     @mock.patch('seqr.views.utils.export_utils.TemporaryDirectory')
-    @mock.patch('seqr.utils.file_utils.subprocess.Popen')
     @responses.activate
     def test_gregor_export(self, *args):
         url = reverse(gregor_export)
@@ -821,11 +824,10 @@ class ReportAPITest(AirtableTest):
 
         self._test_gregor_export(url, *args)
 
-    def _test_gregor_export(self, url, mock_subprocess, mock_temp_dir, mock_open, mock_datetime):
+    def _test_gregor_export(self, url, mock_temp_dir, mock_open, mock_datetime):
         RnaSample.objects.filter(id=153).update(individual_id=3)
         mock_datetime.now.return_value.year = 2020
         mock_temp_dir.return_value.__enter__.return_value = '/mock/tmp'
-        mock_subprocess.return_value.wait.return_value = 1
 
         airtable_sample_url = f'{AIRTABLE_URL}/app3Y97xtbbaOopVR/Samples'
         responses.add(
@@ -857,12 +859,21 @@ class ReportAPITest(AirtableTest):
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], ['Delivery Path must be a valid google bucket path (starts with gs://)'])
 
-        body['deliveryPath'] = 'gs://anvil-upload'
+        responses.add(
+            responses.GET,
+            'https://mock-storage.googleapis.com/storage/v1/b/anvil-upload/o?maxResults=1&projection=noAcl&prefix=delivery%2F&prettyPrint=false',
+            json={},
+        )
+        body['deliveryPath'] = 'gs://anvil-upload/delivery'
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], ['Invalid Delivery Path: folder not found'])
 
-        mock_subprocess.return_value.wait.return_value = 0
+        responses.add(
+            responses.GET,
+            'https://mock-storage.googleapis.com/storage/v1/b/anvil-upload/o?maxResults=1&projection=noAcl&prefix=delivery%2F&prettyPrint=false',
+            json={'items': [{'name': 'delivery/existing_file.tsv'}]},
+        )
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], [
@@ -913,6 +924,12 @@ class ReportAPITest(AirtableTest):
         responses.replace(
             responses.GET, '{}/app3Y97xtbbaOopVR/GREGoR Data Model'.format(AIRTABLE_URL), json=AIRTABLE_GREGOR_RECORDS,
         )
+        responses.add(
+            responses.POST,
+            'https://mock-storage.googleapis.com/upload/storage/v1/b/anvil-upload/o?uploadType=multipart',
+            json={},
+        )
+        responses.calls.reset()
         mock_open.reset_mock()
         response = self.client.post(
             url, content_type='application/json', data=json.dumps({**body, 'overrideValidation': True})
@@ -928,8 +945,9 @@ class ReportAPITest(AirtableTest):
         }
         self.assertDictEqual(response.json(), expected_response)
         participant_file, read_file, read_set_file, rna_file, genetic_findings_file = self._get_expected_gregor_files(
-            mock_open, mock_subprocess, INVALID_MODEL_TABLES.keys()
+            mock_open, INVALID_MODEL_TABLES.keys()
         )
+        self._assert_expected_gregor_file_uploads(INVALID_MODEL_TABLES.keys(), additional_call_count=6)
         self._assert_expected_file(participant_file, [
             [c for c in PARTICIPANT_TABLE[0] if c not in {'pmid_id', 'ancestry_detail', 'age_at_last_observation', 'missing_variant_case'}],
             [
@@ -973,7 +991,6 @@ class ReportAPITest(AirtableTest):
         ]], additional_calls=1)
 
         responses.calls.reset()
-        mock_subprocess.reset_mock()
         mock_open.reset_mock()
         responses.add(responses.GET, MOCK_DATA_MODEL_URL, body=MOCK_DATA_MODEL_RESPONSE, status=200)
         body['overrideValidation'] = True
@@ -981,7 +998,7 @@ class ReportAPITest(AirtableTest):
         self.assertEqual(response.status_code, 200)
         expected_response['warnings'] = [missing_participant_error] + recommended_warnings
         self.assertDictEqual(response.json(), expected_response)
-        self._assert_expected_gregor_files(mock_open, mock_subprocess)
+        self._assert_expected_gregor_files(mock_open)
         self._test_expected_gregor_airtable_calls()
 
         # Test multiple project with shared sample IDs
@@ -1001,7 +1018,6 @@ class ReportAPITest(AirtableTest):
             },
         })
         mock_open.reset_mock()
-        mock_subprocess.reset_mock()
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 200)
         expected_response['info'][0] = expected_response['info'][0].replace('9', '10')
@@ -1012,20 +1028,12 @@ class ReportAPITest(AirtableTest):
         expected_response['warnings'][6] = expected_response['warnings'][6].replace('Broad_NA20888', 'Broad_NA20885, Broad_NA20888, Broad_NA20889')
         expected_response['warnings'][7] = expected_response['warnings'][7].replace('Broad_NA20888', 'Broad_NA20885, Broad_NA20888, Broad_NA20889')
         self.assertDictEqual(response.json(), expected_response)
-        self._assert_expected_gregor_files(mock_open, mock_subprocess, has_second_project=True)
+        self._assert_expected_gregor_files(mock_open, has_second_project=True)
         self._test_expected_gregor_airtable_calls(additional_samples=['NA20885', 'NA20889'], additional_mondo_ids=['0008788'])
 
         self.check_no_analyst_no_access(url)
 
-    def _get_expected_gregor_files(self, mock_open, mock_subprocess, expected_files):
-        # test gsutil commands
-        mock_subprocess.assert_has_calls([
-            mock.call('gsutil ls gs://anvil-upload', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().wait(),
-            mock.call('gsutil mv /mock/tmp/* gs://anvil-upload/', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().wait(),
-        ])
-
+    def _get_expected_gregor_files(self, mock_open, expected_files):
         self.assertListEqual(
             mock_open.call_args_list, [mock.call(f'/mock/tmp/{file}.tsv', 'w') for file in expected_files])
         return [
@@ -1033,8 +1041,8 @@ class ReportAPITest(AirtableTest):
             for write_call in mock_open.return_value.__enter__.return_value.write.call_args_list
         ]
 
-    def _assert_expected_gregor_files(self, mock_open, mock_subprocess, has_second_project=False):
-        files = self._get_expected_gregor_files(mock_open, mock_subprocess, EXPECTED_GREGOR_FILES)
+    def _assert_expected_gregor_files(self, mock_open, has_second_project=False):
+        files = self._get_expected_gregor_files(mock_open, EXPECTED_GREGOR_FILES)
         participant_file, family_file, phenotype_file, analyte_file, experiment_file, read_file, read_set_file, \
         called_file, experiment_rna_file, aligned_rna_file, experiment_lookup_file, genetic_findings_file = files
 
@@ -1168,9 +1176,10 @@ class ReportAPITest(AirtableTest):
 
     def _test_expected_gregor_airtable_calls(self, additional_samples=None, additional_mondo_ids=None):
         mondo_ids = ['0044970'] + (additional_mondo_ids or [])
-        self.assertEqual(len(responses.calls), len(mondo_ids) + 5)
+        self._assert_expected_gregor_file_uploads(EXPECTED_GREGOR_FILES, additional_call_count=len(mondo_ids) + 5)
+
         self.assertSetEqual(
-            {call.request.url for call in responses.calls[:len(mondo_ids)]},
+            {call.request.url for call in responses.calls[1:len(mondo_ids) + 1]},
             {f'https://monarchinitiative.org/v3/api/entity/MONDO:{mondo_id}' for mondo_id in mondo_ids}
         )
 
@@ -1181,11 +1190,11 @@ class ReportAPITest(AirtableTest):
         sample_ids.update(additional_samples or [])
         sample_filter = ','.join([f"{{CollaboratorSampleID}}='{sample_id}'" for sample_id in sorted(sample_ids)])
         sample_fields = ['CollaboratorSampleID', 'CollaboratorParticipantID', 'Recontactable', 'SMID']
-        self.assert_expected_airtable_call(len(mondo_ids), f"OR({sample_filter})", sample_fields)
+        self.assert_expected_airtable_call(len(mondo_ids) + 1, f"OR({sample_filter})", sample_fields)
         sample_ids -= {'NA19675_1', 'NA19679', 'NA20888'}
         secondary_sample_filter = ','.join([f"{{SeqrCollaboratorSampleID}}='{sample_id}'" for sample_id in sorted(sample_ids)])
         sample_fields[0] = 'SeqrCollaboratorSampleID'
-        self.assert_expected_airtable_call(len(mondo_ids) + 1, f"OR({secondary_sample_filter})", sample_fields)
+        self.assert_expected_airtable_call(len(mondo_ids) + 2, f"OR({secondary_sample_filter})", sample_fields)
         metadata_fields = [
             'CollaboratorParticipantID', '5prime3prime_bias_rna', 'CollaboratorSampleID_rna', 'CollaboratorSampleID_wes',
             'CollaboratorSampleID_wgs', 'Primary_Biosample_rna', 'RIN_rna', 'SMID_rna', 'SMID_wes', 'SMID_wgs',
@@ -1205,14 +1214,25 @@ class ReportAPITest(AirtableTest):
             'total_reads_rna', 'variant_types', 'within_site_batch_name_rna',
         ]
         self.assert_expected_airtable_call(
-            len(mondo_ids) + 2, "OR(CollaboratorParticipantID='NA19675',CollaboratorParticipantID='NA19679',CollaboratorParticipantID='NA20888',CollaboratorParticipantID='VCGS_FAM203_621')",
+            len(mondo_ids) + 3, "OR(CollaboratorParticipantID='NA19675',CollaboratorParticipantID='NA19679',CollaboratorParticipantID='NA20888',CollaboratorParticipantID='VCGS_FAM203_621')",
             metadata_fields,
         )
         self.assert_expected_airtable_call(
-            len(mondo_ids) + 3,"OR(RECORD_ID()='rec2B67GmXpAkQW8z')",['SMID'],
+            len(mondo_ids) + 4,"OR(RECORD_ID()='rec2B67GmXpAkQW8z')",['SMID'],
         )
 
-        self.assertEqual(responses.calls[len(mondo_ids) + 4].request.url, MOCK_DATA_MODEL_URL)
+        self.assertEqual(responses.calls[len(mondo_ids) + 5].request.url, MOCK_DATA_MODEL_URL)
+
+    def _assert_expected_gregor_file_uploads(self, expected_files, additional_call_count=0):
+        self.assertEqual(len(responses.calls), additional_call_count + 1 + len(expected_files))
+        self.assertEqual(
+            responses.calls[0].request.url,
+            'https://mock-storage.googleapis.com/storage/v1/b/anvil-upload/o?maxResults=1&projection=noAcl&prefix=delivery%2F&prettyPrint=false',
+        )
+        self.assertListEqual([
+            json.loads(call.request.body.decode().split('\r\n')[3])['name']
+            for call in responses.calls[additional_call_count+1:]
+        ], [f'delivery/{file}.tsv' for file in expected_files])
 
     def test_family_metadata(self):
         url = reverse(family_metadata, args=['R0003_test'])
