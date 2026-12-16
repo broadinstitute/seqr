@@ -24,6 +24,7 @@ from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticat
 PROJECT_GUID = 'R0001_1kg'
 PM_REQUIRED_PROJECT_GUID = 'R0003_test'
 EXTERNAL_WORKSPACE_PROJECT_GUID = 'R0004_non_analyst_project'
+TEMP_FILE_UPLOAD_URL = 'https://mock-storage.googleapis.com/upload/storage/v1/b/seqr-scratch-temp/o?uploadType=multipart'
 
 INDIVIDUAL_GUID = "I000001_na19675"
 ID_UPDATE_GUID = "I000002_na19678"
@@ -634,8 +635,7 @@ class IndividualAPITest(object):
         self.assertEqual(response_json['individualsByGuid']['I000008_na20872']['individualId'], 'NA20872_update')
 
         self._assert_expected_reload_calls(PROJECT_GUID)
-        read_tmp_table_logs = self._read_tmp_table_logs('ffa788c23360f0908f3de16dca799fe1')
-        self.assert_json_logs(None, read_tmp_table_logs)
+        self._assert_expected_uploaded_file_calls('ffa788c23360f0908f3de16dca799fe1')
         self.assert_json_logs(self.manager_user, [
             (mock.ANY, {'dbUpdate': {
                 'dbEntity': 'Family', 'entityId': mock.ANY, 'updateFields': ['family_id', 'project'], 'updateType': 'create',
@@ -662,7 +662,7 @@ class IndividualAPITest(object):
             ('Triggered Rebuild Gt Stats', {'detail': {'project_guids': ['R0001_1kg']}}),
             ('Reloading dictionary seqrdb_sex_dict', None),
             ('Reloading dictionary seqrdb_individual_metadata_dict', None),
-        ], offset=len(read_tmp_table_logs))
+        ])
 
         # Test PM permission
         receive_url = reverse(receive_individuals_table_handler, args=[PM_REQUIRED_PROJECT_GUID])
@@ -682,8 +682,14 @@ class IndividualAPITest(object):
         self.assertEqual(response.status_code, 200)
 
     def _assert_expected_reload_calls(self, project_guid):
-        self.assertEqual(len(responses.calls), 1)
-        self.assertDictEqual(json.loads(responses.calls[0].request.body), {'project_guids': [project_guid]})
+        non_storage_calls = [
+            call for call in responses.calls if not call.request.url.startswith('https://mock-storage.googleapis.com')
+        ]
+        self.assertEqual(len(non_storage_calls), 1)
+        self.assertDictEqual(json.loads(non_storage_calls[0].request.body), {'project_guids': [project_guid]})
+
+    def _assert_expected_uploaded_file_calls(self, uploaded_file_id):
+        pass
 
     @staticmethod
     def _read_tmp_table_logs(file_name):
@@ -1490,50 +1496,57 @@ class LocalIndividualAPITest(AuthenticationTestCase, IndividualAPITest):
     fixtures = ['users', '1kg_project', 'reference_data']
     HAS_EXTERNAL_PROJECT_ACCESS = False
 
-    def setUp(self):
-        patcher = mock.patch('seqr.utils.file_utils.subprocess.Popen')
-        _mock_subprocess = patcher.start()
-        _mock_subprocess.side_effect = Exception('Calling gs from local')
-        self.addCleanup(patcher.stop)
-
-        super().setUp()
-
     def test_import_gregor_metadata(self, *args):
         # Importing gregor metadata does not work in local environment
         pass
 
 
+@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
 class AnvilIndividualAPITest(AnvilAuthenticationTestCase, IndividualAPITest):
     fixtures = ['users', 'social_auth', '1kg_project', 'reference_data', 'clickhouse_saved_variants']
     HAS_EXTERNAL_PROJECT_ACCESS = True
 
     def setUp(self):
-        patcher = mock.patch('seqr.utils.file_utils.subprocess.Popen')
-        _mock_subprocess = patcher.start()
+        patcher = mock.patch('seqr.views.utils.file_utils.tempfile.gettempdir', lambda: 'tmp/')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch('seqr.utils.google_storage_utils.os')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch('seqr.utils.file_utils.gzip')
+        patcher.start().open.side_effect = self._open_gs_data
         self.addCleanup(patcher.stop)
 
-        self.mock_subprocess = mock.MagicMock()
-        self.mock_subprocess.wait.return_value = 0
-        self.mock_subprocess.stdout.__iter__.return_value = []
-        self.gs_files = {}
-        _mock_subprocess.side_effect = self._mock_subprocess
+        responses.start()
+        self.addCleanup(responses.reset)
+        self.addCleanup(responses.stop)
+        responses.add(responses.POST, TEMP_FILE_UPLOAD_URL, json={})
+        responses.add(
+            responses.GET,
+            re.compile(r'https://mock-storage\.googleapis\.com/storage/v1/b/seqr-scratch-temp/o/temp_upload_\w+\.json\.gz\?fields=name&prettyPrint=false'),
+            json={},
+        )
+        responses.add(
+            responses.GET,
+            re.compile(r'https://mock-storage\.googleapis\.com/download/storage/v1/b/seqr-scratch-temp/o/temp_upload_\w+\.json\.gz\?alt=media'),
+        )
 
         super().setUp()
 
-    def _mock_subprocess(self, command, **kwargs):
-        command_args = re.match(
-            r'gsutil (?P<cmd>cat|mv|ls)(?P<local_path> \S+)? gs://(?P<gs_bucket>\S+)/(?P<gs_path>\S+)', command,
-        ).groupdict()
-        file_name = command_args['gs_path']
-        if command_args['cmd'] == 'mv':
-            src_path = command_args['local_path'].strip()
-            self.assertEqual(src_path.split('/')[-1], file_name)
-            self.assertEqual(command_args['gs_bucket'], 'seqr-scratch-temp')
-            with gzip.open(src_path) as f:
-                self.gs_files[file_name] = f.readlines()
-        else:
-            self.mock_subprocess.stdout.__iter__.return_value = self.gs_files[file_name]
-        return self.mock_subprocess
+    @staticmethod
+    def _open_gs_data(f, *args):
+        f.read()
+        return gzip.open(f'tmp/temp_uploads/{f._blob.name}')
+
+    def _assert_expected_uploaded_file_calls(self, uploaded_file_id):
+        file_name = f'temp_upload_{uploaded_file_id}.json.gz'
+        storage_calls = [call for call in responses.calls if call.request.url.startswith('https://mock-storage.googleapis.com')]
+        self.assertListEqual([call.request.url for call in storage_calls], [
+            TEMP_FILE_UPLOAD_URL,
+            f'https://mock-storage.googleapis.com/storage/v1/b/seqr-scratch-temp/o/{file_name}?fields=name&prettyPrint=false',
+            f'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-scratch-temp/o/{file_name}?alt=media',
+        ])
+        self.assertEqual(json.loads(storage_calls[0].request.body.decode().split('\r\n')[3])['name'], file_name)
 
     @staticmethod
     def _read_tmp_table_logs(file_name):
