@@ -207,7 +207,7 @@ def _validate_valid_vcf_name(data_path, dataset_type, path_name):
         else:
             files_to_check = files_to_check[:1]
     elif allowed_exts and data_path.endswith(allowed_exts):
-        if not does_file_exist(data_path):
+        if not does_file_exist(data_path, is_folder=True):
             raise ErrorsWarningsException([f'Data file or path {data_path} is not found.'])
         files_to_check = None
 

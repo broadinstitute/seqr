@@ -30,6 +30,11 @@ def does_gs_file_exist(file_path):
     return _get_gs_blob(file_path).exists()
 
 
+def does_gs_folder_exist(file_path):
+    bucket, blob_name = _parse_gs_path(file_path)
+    return any(bucket.list_blobs(prefix=f'{blob_name}/', max_results=1))
+
+
 def google_bucket_file_stream(no_project):
     def wrapper(gs_path, mode):
         blob = _get_gs_blob(gs_path, no_project=no_project)

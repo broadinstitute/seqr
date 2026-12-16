@@ -3,13 +3,14 @@ import gzip
 import io
 import os
 
-from seqr.utils.google_storage_utils import is_google_bucket_file_path, does_gs_file_exist, google_bucket_file_stream, \
-    google_bucket_read_bytes, get_gs_files, get_gs_wildcard_match_files
+from seqr.utils.google_storage_utils import is_google_bucket_file_path, does_gs_file_exist, does_gs_folder_exist, \
+    google_bucket_file_stream, google_bucket_read_bytes, get_gs_files, get_gs_wildcard_match_files
 
 
-def does_file_exist(file_path):
+def does_file_exist(file_path, is_folder=False):
     if is_google_bucket_file_path(file_path):
-        return does_gs_file_exist(file_path)
+        exists_func = does_gs_folder_exist if is_folder else does_gs_file_exist
+        return exists_func(file_path)
     return os.path.isfile(file_path)
 
 
