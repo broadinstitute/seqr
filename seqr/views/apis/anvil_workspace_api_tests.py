@@ -1,8 +1,10 @@
 from copy import deepcopy
 from datetime import datetime
 import gzip
+import io
 import json
 import mock
+import os
 from django.urls.base import reverse
 import responses
 
@@ -160,6 +162,10 @@ DATA_LINES = [
 ]
 PIPELINE_RUNNER_HOST = 'http://pipeline-runner:6000'
 PIPELINE_RUNNER_URL = f'{PIPELINE_RUNNER_HOST}/loading_pipeline_enqueue'
+TEMP_FILE_EXISTS_URL = 'https://mock-storage.googleapis.com/storage/v1/b/seqr-scratch-temp/o/temp_upload_test_temp_file_id.json.gz?fields=name&prettyPrint=false'
+TEMP_FILE_DOWNLOAD_URL = 'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-scratch-temp/o/temp_upload_test_temp_file_id.json.gz?alt=media'
+GENE_FILE_EXISTS_URL = 'https://mock-storage.googleapis.com/storage/v1/b/seqr-loading-temp/o/v3.1%2Fdb_id_to_gene_id.csv.gz?fields=name&prettyPrint=false'
+TEMP_FILE_UPLOAD_URL = 'https://mock-storage.googleapis.com/upload/storage/v1/b/seqr-loading-temp/o?uploadType=multipart'
 
 
 @mock.patch('seqr.views.utils.permissions_utils.logger')
@@ -445,7 +451,6 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(response.url,
                          '/login/google-oauth2?next=/api/create_project_from_workspace/my-seqr-billing/anvil-no-project-workspace1/validate_vcf')
 
-    @responses.activate
     def test_get_anvil_igv_options(self, *args):
         url = reverse(get_anvil_igv_options, args=[TEST_WORKSPACE_NAMESPACE, TEST_WORKSPACE_NAME1])
         expected_options = [
@@ -454,8 +459,6 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         ]
         self._test_get_workspace_files(url, 'igv_options', expected_options, *args)
 
-    @mock.patch('seqr.utils.file_utils.logger')
-    @mock.patch('seqr.utils.file_utils.subprocess.Popen')
     def test_get_anvil_vcf_list(self, *args):
         url = reverse(get_anvil_vcf_list, args=[TEST_WORKSPACE_NAMESPACE, TEST_WORKSPACE_NAME1])
         expected_files = [
@@ -463,6 +466,7 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         ]
         self._test_get_workspace_files(url, 'dataPathList', expected_files, *args)
 
+    @responses.activate
     def _test_get_workspace_files(self, url, response_key, expected_files, mock_utils_logger):
         self.check_manager_login(url, login_redirect_url='/login/google-oauth2')
         mock_utils_logger.warning.assert_called_with('User does not have sufficient permissions for workspace {}/{}'
@@ -501,6 +505,9 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
 
 @mock.patch('seqr.utils.add_data_utils.LOADING_DATASETS_DIR', 'gs://seqr-loading-temp/v3.1')
 @mock.patch('reference_data.models.GeneInfo.CURRENT_VERSION', '27')
+@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+@mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
+@mock.patch('seqr.utils.google_storage_utils.os.remove', lambda *args: True)
 class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
     fixtures = ['users', 'social_auth', 'reference_data', '1kg_project']
 
@@ -527,10 +534,11 @@ class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
         patcher = mock.patch('seqr.utils.add_data_utils.logger')
         self.mock_add_data_utils_logger = patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = mock.patch('seqr.utils.file_utils.subprocess.Popen')
-        self.mock_subprocess = patcher.start()
-        self.mock_subprocess.return_value.wait.return_value = 0
-        self.mock_subprocess.return_value.stdout = [json.dumps(LOAD_SAMPLE_DATA).encode('utf-8')]
+        responses.add(responses.GET, TEMP_FILE_EXISTS_URL, json={})
+        responses.add(responses.GET, TEMP_FILE_DOWNLOAD_URL, body=json.dumps(LOAD_SAMPLE_DATA))
+        responses.add(responses.POST, TEMP_FILE_UPLOAD_URL, json={})
+        patcher = mock.patch('seqr.utils.file_utils.gzip')
+        patcher.start().open.side_effect = lambda f, mode: io.StringIO(f.read().decode())
         self.addCleanup(patcher.stop)
         patcher = mock.patch('seqr.views.utils.export_utils.TemporaryDirectory')
         mock_tempdir = patcher.start()
@@ -556,7 +564,7 @@ class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
         super().setUp()
 
     def _set_load_file_iter(self, data):
-        self.mock_subprocess.return_value.stdout = [json.dumps(data).encode('utf-8')]
+        responses.replace(responses.GET, TEMP_FILE_DOWNLOAD_URL, body=json.dumps(data))
 
     @mock.patch('seqr.models.Family._compute_guid', lambda family: f'F_{family.family_id}_{family.project.workspace_name[17:]}')
     @mock.patch('seqr.models.Project._compute_guid', lambda project: f'P_{project.name}')
@@ -575,7 +583,7 @@ class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
         # Test valid operation
         responses.calls.reset()
         self._set_load_file_iter(LOAD_SAMPLE_DATA)
-        self.mock_subprocess.return_value.wait.side_effect = [0, 0, 1, 0]
+        responses.add(responses.GET, GENE_FILE_EXISTS_URL, status=404)
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY))
         self.assertEqual(response.status_code, 200)
         project = Project.objects.get(workspace_namespace=TEST_WORKSPACE_NAMESPACE, workspace_name=TEST_NO_PROJECT_WORKSPACE_NAME)
@@ -794,18 +802,11 @@ class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
         self.assertEqual(len(gene_file), 52)
         self.assertListEqual(gene_file[:3], ['db_id,gene_id', '1,ENSG00000223972', '2,ENSG00000227232'])
 
-        gs_path = f'gs://seqr-loading-temp/v3.1/{genome_version}/SNV_INDEL/pedigrees/WES/'
-        self.mock_subprocess.assert_has_calls([
-            mock.call('gsutil ls gs://seqr-scratch-temp/temp_upload_test_temp_file_id.json.gz', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().wait(),
-            mock.call('gsutil cat gs://seqr-scratch-temp/temp_upload_test_temp_file_id.json.gz | gunzip -c -q - ', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call(f'gsutil mv {TEMP_PATH}/* {gs_path}',  stdout=-1, stderr=-2, shell=True), # nosec
-            mock.call().wait(),
-            mock.call('gsutil ls gs://seqr-loading-temp/v3.1/db_id_to_gene_id.csv.gz', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().wait(),
-            mock.call(f'gsutil mv {TEMP_PATH}/* gs://seqr-loading-temp/v3.1/',  stdout=-1, stderr=-2, shell=True), # nosec
-            mock.call().wait(),
-        ])
+        self.assertEqual(responses.calls[0].request.url, TEMP_FILE_EXISTS_URL)
+        self.assertEqual(responses.calls[1].request.url, TEMP_FILE_DOWNLOAD_URL)
+        self._assert_upload_call(responses.calls[2], f'v3.1/{genome_version}/SNV_INDEL/pedigrees/WES/{project.guid}_pedigree.tsv')
+        self.assertEqual(responses.calls[3].request.url, GENE_FILE_EXISTS_URL)
+        self._assert_upload_call(responses.calls[4], 'v3.1/db_id_to_gene_id.csv.gz')
 
         variables = {
             'projects_to_run': [project.guid],
@@ -816,7 +817,9 @@ class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
             'skip_check_sex_and_relatedness': True,
             'skip_expect_tdr_metrics': True,
         }
-        self._assert_expected_requests(variables, project, num_samples=14 if test_add_data else 3, status='Loading')
+        self._assert_expected_requests(variables, project, num_samples=14 if test_add_data else 3, status='Loading', storage_urls=[
+            TEMP_FILE_EXISTS_URL, TEMP_FILE_DOWNLOAD_URL, TEMP_FILE_UPLOAD_URL, GENE_FILE_EXISTS_URL, TEMP_FILE_UPLOAD_URL,
+        ])
         self.assert_expected_airtable_headers(-1)
 
         sample_summary = '7 new and 7 re-loaded' if test_add_data else '3 new'
@@ -853,14 +856,16 @@ class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
             'father__individual_id': None, 'sex': 'F', 'affected': 'N', 'notes': 'a individual note', 'features': [],
         }, individual_model_data)
 
-    def _assert_expected_requests(self, variables, project, num_samples, status):
-        self.assertEqual(len(responses.calls), 2)
+    def _assert_expected_requests(self, variables, project, num_samples, status, storage_urls):
+        self.assertEqual(len(responses.calls), len(storage_urls) + 2)
+        self.assertListEqual([call.request.url for call in responses.calls[:len(storage_urls)]], storage_urls)
+        pipeline_index = len(storage_urls)
 
-        self.assertEqual(responses.calls[0].request.url, PIPELINE_RUNNER_URL)
-        self.assertDictEqual(json.loads(responses.calls[0].request.body), variables)
+        self.assertEqual(responses.calls[pipeline_index].request.url, PIPELINE_RUNNER_URL)
+        self.assertDictEqual(json.loads(responses.calls[pipeline_index].request.body), variables)
 
         # create airtable record
-        self.assertDictEqual(json.loads(responses.calls[1].request.body), {'records': [{'fields': {
+        self.assertDictEqual(json.loads(responses.calls[pipeline_index + 1].request.body), {'records': [{'fields': {
             'Requester Name': 'Test Manager User',
             'Requester Email': 'test_user_manager@test.com',
             'AnVIL Project URL': f'http://testserver/project/{project.guid}/project_page',
@@ -877,18 +882,16 @@ Pedigree files have been uploaded to gs://seqr-loading-temp/v3.1/{genome_version
 Loading pipeline is triggered with:
 ```{json.dumps(variables, indent=4)}```"""
 
-    def _raise_move_file_error(self, command, *args, **kwargs):
-        mock_subprocess = mock.MagicMock()
-        is_mv_pedigree_command = 'pedigrees' in command
-        mock_subprocess.wait.return_value = 1 if is_mv_pedigree_command else 0
-        mock_subprocess.stdout = [b'Something wrong while moving the file.'] if is_mv_pedigree_command else self.mock_subprocess.return_value.stdout
-        return mock_subprocess
+    def _assert_upload_call(self, call, file_name):
+        self.assertEqual(call.request.url, TEMP_FILE_UPLOAD_URL)
+        self.assertEqual(json.loads(call.request.body.decode().split('\r\n')[3])['name'], file_name)
 
     def _test_mv_file_and_triggering_loading_exception(self, url, workspace, sample_data, genome_version, request_body, num_samples=None, sample_type='WES'):
         # Test saving ID file exception
         responses.calls.reset()
         self.mock_slack.reset_mock()
-        self.mock_subprocess.side_effect = self._raise_move_file_error
+        responses.replace(responses.GET, GENE_FILE_EXISTS_URL, json={})
+        responses.replace(responses.POST, TEMP_FILE_UPLOAD_URL, status=403, body='Something wrong while moving the file.')
         # Test triggering loading exception
         responses.add(responses.POST, PIPELINE_RUNNER_URL, status=409)
 
@@ -906,7 +909,8 @@ Loading pipeline is triggered with:
         }
 
         self.mock_add_data_utils_logger.error.assert_called_with(
-            'Uploading Pedigrees failed. Errors: Run command failed: Something wrong while moving the file.',
+            f'Uploading Pedigrees failed. Errors: 403 POST {TEMP_FILE_UPLOAD_URL}: Something wrong while moving the file.: '
+            "('Request failed with status code', 403, 'Expected one of', <HTTPStatus.OK: 200>)",
             self.manager_user, detail={f'{project.guid}_pedigree': sample_data})
         self.mock_api_logger.error.assert_not_called()
         self.mock_add_data_utils_logger.warning.assert_called_with(
@@ -928,6 +932,7 @@ Loading pipeline should be triggered with:
         ])
         self._assert_expected_requests(
             variables, project, num_samples=num_samples or len(sample_data), status='Loading Requested',
+            storage_urls=[TEMP_FILE_EXISTS_URL, TEMP_FILE_DOWNLOAD_URL, TEMP_FILE_UPLOAD_URL, GENE_FILE_EXISTS_URL],
         )
 
 

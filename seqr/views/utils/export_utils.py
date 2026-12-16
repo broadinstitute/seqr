@@ -101,9 +101,9 @@ def write_multiple_files(files, file_path, gzip_file=False, **kwargs):
         open_func = gzip.open if gzip_file else open
         open_mode = 'wt' if gzip_file else 'w'
         for filename, content in _format_files_content(files, **kwargs):
-            current_file = f'{dir_name}/{filename}'
             if gzip_file:
-                current_file += '.gz'
+                filename += '.gz'
+            current_file = f'{dir_name}/{filename}'
             with open_func(current_file, open_mode) as f:
                 f.write(content)
             if is_gs_path:
