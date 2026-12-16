@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import datetime
+import gzip
 import json
 import mock
 from django.urls.base import reverse
@@ -114,20 +115,20 @@ PROJECT2_GUID = 'R0003_test'
 BASIC_META = [
     b'##fileformat=VCFv4.3\n',
     b'##source=myImputationProgramV3.1\n',
-    b'##FILTER=<ID=q10,Description="Quality below 10">',
-    b'##FILTER=<ID=s50,Description="Less than 50% of samples have data">',
+    b'##FILTER=<ID=q10,Description="Quality below 10">\n',
+    b'##FILTER=<ID=s50,Description="Less than 50% of samples have data">\n',
 ]
 
 BAD_INFO_META = [
-    b'##INFO=<ID=AA,Number=1,Type=String,Description="Ancestral Allele">',
-    b'##INFO=<ID=DB,Number=0,Type=Flag,Description="dbSNP membership, build 129">',
-    b'##INFO=<ID=H2,Number=0,Type=Flag,Description="HapMap2 membership">',
+    b'##INFO=<ID=AA,Number=1,Type=String,Description="Ancestral Allele">\n',
+    b'##INFO=<ID=DB,Number=0,Type=Flag,Description="dbSNP membership, build 129">\n',
+    b'##INFO=<ID=H2,Number=0,Type=Flag,Description="HapMap2 membership">\n',
     b'##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count in genotypes, for each ALT allele, in the same order as listed">\n',
     b'##INFO=<ID=AF,Number=A,Type=Integer,Description="Allele Frequency, for each ALT allele, in the same order as listed">\n',
 ]
 
 INFO_META = [
-    b'##INFO=<ID=AA,Number=1,Type=String,Description="Ancestral Allele">',
+    b'##INFO=<ID=AA,Number=1,Type=String,Description="Ancestral Allele">\n',
     b'##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count in genotypes, for each ALT allele, in the same order as listed">\n',
     b'##INFO=<ID=AF,Number=A,Type=Float,Description="Allele Frequency, for each ALT allele, in the same order as listed">\n',
     b'##INFO=<ID=AN,Number=1,Type=Integer,Description="Total number of alleles in called genotypes">\n',
@@ -162,6 +163,7 @@ PIPELINE_RUNNER_URL = f'{PIPELINE_RUNNER_HOST}/loading_pipeline_enqueue'
 
 
 @mock.patch('seqr.views.utils.permissions_utils.logger')
+@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
 class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
     fixtures = ['users', 'social_auth', '1kg_project']
 
@@ -302,9 +304,8 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(response.url,
                          '/login/google-oauth2?next=/api/create_project_from_workspace/my-seqr-billing/anvil-no-project-workspace1/grant_access')
 
-    @mock.patch('seqr.utils.file_utils.logger')
-    @mock.patch('seqr.utils.file_utils.subprocess.Popen')
-    def test_validate_anvil_vcf(self, mock_subprocess, mock_file_logger, mock_utils_logger):
+    @responses.activate
+    def test_validate_anvil_vcf(self, mock_utils_logger):
         # Requesting to load data from a workspace without an existing project
         url = reverse(validate_anvil_vcf,
                       args=[TEST_WORKSPACE_NAMESPACE, TEST_NO_PROJECT_WORKSPACE_NAME])
@@ -330,41 +331,22 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         ])
 
         # Test bad data path
-        mock_subprocess.return_value.wait.return_value = -1
-        mock_subprocess.return_value.stdout = [b'File not found']
+        gz_exists_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o/test_path.vcf.gz?fields=name&prettyPrint=false'
+        responses.add(responses.GET, gz_exists_url, status=404)
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_GZ_DATA_PATH))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], ['Data file or path /test_path.vcf.gz is not found.'])
-        mock_subprocess.assert_called_with('gsutil ls gs://test_bucket/test_path.vcf.gz', stdout=-1, stderr=-2, shell=True)  # nosec
-        mock_file_logger.info.assert_has_calls([
-            mock.call('==> gsutil ls gs://test_bucket/test_path.vcf.gz', self.manager_user),
-        ])
-        mock_file_logger.warning.assert_has_calls([
-            mock.call('File not found', self.manager_user),
-        ])
-
-        # Test bad sharded data path
-        mock_file_logger.reset_mock()
-        mock_subprocess.return_value.communicate.return_value = b'', b'File not found'
-        response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_SHARDED_DATA_PATH))
-        self.assertEqual(response.status_code, 400)
-        self.assertListEqual(response.json()['errors'], ['Data file or path /test_path-*.vcf.gz is not found.'])
-        mock_subprocess.assert_called_with('gsutil ls gs://test_bucket/test_path-*.vcf.gz', stdout=-1, stderr=-1, shell=True)  # nosec
-        mock_file_logger.info.assert_has_calls([
-            mock.call('==> gsutil ls gs://test_bucket/test_path-*.vcf.gz', self.manager_user),
-            mock.call('File not found', self.manager_user),
-        ])
+        self.assertListEqual([call.request.url for call in responses.calls], [gz_exists_url])
+        responses.calls.reset()
 
         # Test empty sharded data path
-        mock_file_logger.reset_mock()
-        mock_subprocess.return_value.communicate.return_value = b'\n', b''
+        sharded_list_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&prefix=test_path-&prettyPrint=false'
+        responses.add(responses.GET, sharded_list_url, json={})
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_SHARDED_DATA_PATH))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], ['Data file or path /test_path-*.vcf.gz is not found.'])
-        mock_subprocess.assert_called_with('gsutil ls gs://test_bucket/test_path-*.vcf.gz', stdout=-1, stderr=-1, shell=True)  # nosec
-        mock_file_logger.info.assert_has_calls([
-            mock.call('==> gsutil ls gs://test_bucket/test_path-*.vcf.gz', self.manager_user),
-        ])
+        self.assertListEqual([call.request.url for call in responses.calls], [sharded_list_url])
+        responses.calls.reset()
 
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_BAD_DATA_PATH))
         self.assertEqual(response.status_code, 400)
@@ -372,26 +354,17 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
                          ['Invalid VCF file format - file path must end with .vcf or .vcf.gz or .vcf.bgz'])
 
         # test no header line
-        mock_file_logger.reset_mock()
-        mock_subprocess.reset_mock()
-        mock_subprocess.return_value.wait.return_value = 0
-        mock_subprocess.return_value.stdout = BASIC_META + DATA_LINES
+        gz_download_url = 'https://mock-storage.googleapis.com/download/storage/v1/b/test_bucket/o/test_path.vcf.gz?alt=media'
+        responses.replace(responses.GET, gz_exists_url, json={})
+        responses.add(responses.GET, gz_download_url, body=gzip.compress(b''.join(BASIC_META + DATA_LINES)))
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_GZ_DATA_PATH))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], ['No header found in the VCF file.'])
-        mock_subprocess.assert_has_calls([
-            mock.call('gsutil ls gs://test_bucket/test_path.vcf.gz', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().wait(),
-            mock.call('gsutil cat -r 0-65536 gs://test_bucket/test_path.vcf.gz | gunzip -c -q - ',
-                      stdout=-1, stderr=-2, shell=True),  # nosec
-        ])
-        mock_file_logger.info.assert_has_calls([
-            mock.call('==> gsutil ls gs://test_bucket/test_path.vcf.gz', self.manager_user),
-            mock.call('==> gsutil cat -r 0-65536 gs://test_bucket/test_path.vcf.gz | gunzip -c -q - ', self.manager_user),
-        ])
+        self.assertListEqual([call.request.url for call in responses.calls], [gz_exists_url, gz_download_url])
+        self.assertEqual(responses.calls[1].request.headers.get('Range'), 'bytes=0-65536')
 
         # test improperly encoded file
-        mock_subprocess.return_value.stdout = [b'\x80']
+        responses.replace(responses.GET, gz_download_url, body=gzip.compress(b'\x80'))
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_GZ_DATA_PATH))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], [
@@ -399,7 +372,10 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         ])
 
         # test header errors
-        mock_subprocess.return_value.stdout = BASIC_META + BAD_INFO_META + BAD_FORMAT_META + BAD_HEADER_LINE + DATA_LINES
+        responses.replace(
+            responses.GET, gz_download_url,
+            body=gzip.compress(b''.join(BASIC_META + BAD_INFO_META + BAD_FORMAT_META + BAD_HEADER_LINE + DATA_LINES)),
+        )
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_GZ_DATA_PATH))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], [
@@ -407,13 +383,18 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         ])
 
         # test no samples
-        mock_subprocess.return_value.stdout = BASIC_META + NO_SAMPLE_HEADER_LINE + DATA_LINES
+        responses.replace(
+            responses.GET, gz_download_url, body=gzip.compress(b''.join(BASIC_META + NO_SAMPLE_HEADER_LINE + DATA_LINES)),
+        )
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_GZ_DATA_PATH))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], ['No samples found in the provided VCF.'])
 
         # test meta info errors
-        mock_subprocess.return_value.stdout = BASIC_META + BAD_INFO_META + BAD_FORMAT_META + HEADER_LINE + DATA_LINES
+        responses.replace(
+            responses.GET, gz_download_url,
+            body=gzip.compress(b''.join(BASIC_META + BAD_INFO_META + BAD_FORMAT_META + HEADER_LINE + DATA_LINES)),
+        )
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_GZ_DATA_PATH))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], [
@@ -423,43 +404,38 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         ])
 
         # Test valid operations
-        mock_subprocess.reset_mock()
-        mock_file_logger.reset_mock()
-        mock_subprocess.return_value.stdout = BASIC_META + INFO_META + FORMAT_META + REFERENCE_META + HEADER_LINE + DATA_LINES
+        responses.calls.reset()
+        vcf_exists_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o/test_path.vcf?fields=name&prettyPrint=false'
+        vcf_download_url = 'https://mock-storage.googleapis.com/download/storage/v1/b/test_bucket/o/test_path.vcf?alt=media'
+        responses.add(responses.GET, vcf_exists_url, json={})
+        responses.add(
+            responses.GET, vcf_download_url,
+            body=b''.join(BASIC_META + INFO_META + FORMAT_META + REFERENCE_META + HEADER_LINE + DATA_LINES),
+        )
         response = self.client.post(url, content_type='application/json', data=json.dumps(VALIDATE_VCF_BODY))
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), VALIDATE_VFC_RESPONSE)
-        mock_subprocess.assert_has_calls([
-            mock.call('gsutil ls gs://test_bucket/test_path.vcf', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().wait(),
-            mock.call('gsutil cat gs://test_bucket/test_path.vcf', stdout=-1, stderr=-2, shell=True),  # nosec
-        ])
-        mock_file_logger.info.assert_has_calls([
-            mock.call('==> gsutil ls gs://test_bucket/test_path.vcf', self.manager_user),
-            mock.call('==> gsutil cat gs://test_bucket/test_path.vcf', self.manager_user),
-        ])
+        self.assertListEqual([call.request.url for call in responses.calls], [vcf_exists_url, vcf_download_url])
+        self.assertEqual(responses.calls[1].request.headers.get('Range'), 'bytes=0-41943040')
 
         # Test a valid sharded VCF file path
-        mock_subprocess.reset_mock()
-        mock_file_exist_or_list_subproc = mock.MagicMock()
-        mock_get_header_subproc = mock.MagicMock()
-        mock_subprocess.side_effect = [mock_file_exist_or_list_subproc, mock_file_exist_or_list_subproc, mock_get_header_subproc]
-        mock_file_exist_or_list_subproc.communicate.return_value = b'gs://test_bucket/test_path-001.vcf.gz\ngs://test_bucket/test_path-102.vcf.gz\n', None
-        mock_file_exist_or_list_subproc.wait.return_value = 0
-        mock_get_header_subproc.stdout = BASIC_META + INFO_META + FORMAT_META + HEADER_LINE + DATA_LINES
+        responses.calls.reset()
+        shard_exists_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o/test_path-001.vcf.gz?fields=name&prettyPrint=false'
+        shard_download_url = 'https://mock-storage.googleapis.com/download/storage/v1/b/test_bucket/o/test_path-001.vcf.gz?alt=media'
+        responses.replace(responses.GET, sharded_list_url, json={'items': [
+            {'name': 'test_path-001.vcf.gz'}, {'name': 'test_path-102.vcf.gz'},
+        ]})
+        responses.add(responses.GET, shard_exists_url, json={})
+        responses.add(
+            responses.GET, shard_download_url,
+            body=gzip.compress(b''.join(BASIC_META + INFO_META + FORMAT_META + HEADER_LINE + DATA_LINES)),
+        )
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_SHARDED_DATA_PATH))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {'fullDataPath': 'gs://test_bucket/test_path-*.vcf.gz', 'vcfSamples': ['HG00735', 'NA19675_1', 'NA19679']})
-        mock_subprocess.assert_has_calls([
-            mock.call('gsutil ls gs://test_bucket/test_path-*.vcf.gz', stdout=-1, stderr=-1, shell=True),  # nosec
-            mock.call('gsutil ls gs://test_bucket/test_path-001.vcf.gz', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call('gsutil cat -r 0-65536 gs://test_bucket/test_path-001.vcf.gz | gunzip -c -q - ', stdout=-1, stderr=-2, shell=True),  # nosec
-        ])
-        mock_file_logger.info.assert_has_calls([
-            mock.call('==> gsutil ls gs://test_bucket/test_path-*.vcf.gz', self.manager_user),
-            mock.call('==> gsutil ls gs://test_bucket/test_path-001.vcf.gz', self.manager_user),
-            mock.call('==> gsutil cat -r 0-65536 gs://test_bucket/test_path-001.vcf.gz | gunzip -c -q - ', self.manager_user),
-        ])
+        self.assertListEqual(
+            [call.request.url for call in responses.calls], [sharded_list_url, shard_exists_url, shard_download_url],
+        )
 
         # Test logged in locally
         remove_token(
@@ -469,8 +445,7 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(response.url,
                          '/login/google-oauth2?next=/api/create_project_from_workspace/my-seqr-billing/anvil-no-project-workspace1/validate_vcf')
 
-    @mock.patch('seqr.utils.file_utils.logger')
-    @mock.patch('seqr.utils.file_utils.subprocess.Popen')
+    @responses.activate
     def test_get_anvil_igv_options(self, *args):
         url = reverse(get_anvil_igv_options, args=[TEST_WORKSPACE_NAMESPACE, TEST_WORKSPACE_NAME1])
         expected_options = [
@@ -488,53 +463,40 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         ]
         self._test_get_workspace_files(url, 'dataPathList', expected_files, *args)
 
-    def _test_get_workspace_files(self, url, response_key, expected_files, mock_subprocess, mock_file_logger, mock_utils_logger):
+    def _test_get_workspace_files(self, url, response_key, expected_files, mock_utils_logger):
         self.check_manager_login(url, login_redirect_url='/login/google-oauth2')
         mock_utils_logger.warning.assert_called_with('User does not have sufficient permissions for workspace {}/{}'
                                                      .format(TEST_WORKSPACE_NAMESPACE, TEST_WORKSPACE_NAME1),
                                                      self.collaborator_user)
 
-        # Test gsutil error
-        mock_subprocess.return_value.communicate.return_value = b'', b'-bash: gsutil: command not found.\nPlease check the path.\n'
+        # Test storage error
+        list_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&prettyPrint=false'
+        responses.add(responses.GET, list_url, status=403, json={'error': {'code': 403, 'message': 'Permission denied'}})
         response = self.client.get(url, content_type='application/json')
         self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json()['error'], 'Run command failed: -bash: gsutil: command not found. Please check the path.')
+        self.assertEqual(response.json()['error'], f'403 GET {list_url}: Permission denied')
 
         # Test empty bucket
-        mock_subprocess.return_value.communicate.return_value = b'', None
+        responses.calls.reset()
+        responses.replace(responses.GET, list_url, json={})
         response = self.client.get(url, content_type='application/json')
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), {response_key: []})
-        mock_subprocess.assert_called_with('gsutil ls gs://test_bucket', stdout=-1, stderr=-1, shell=True)  # nosec
-        mock_file_logger.info.assert_called_with('==> gsutil ls gs://test_bucket', self.manager_user)
+        self.assertListEqual([call.request.url for call in responses.calls], [list_url])
 
         # Test a valid operation
-        mock_subprocess.reset_mock()
-        mock_file_logger.reset_mock()
-        mock_subprocess.return_value.communicate.return_value = b'\n'.join([
-            b'Warning: some packages are out of date',
-            b'gs://test_bucket/test.vcf', b'gs://test_bucket/test.vcf.gz', b'gs://test_bucket/test.tsv',
-            b'gs://test_bucket/test.bam', b'gs://test_bucket/test.bam.bai', b'gs://test_bucket/data/test.cram',
+        responses.calls.reset()
+        responses.replace(responses.GET, list_url, json={'items': [{'name': name} for name in [
+            'test.vcf', 'test.vcf.gz', 'test.tsv', 'test.bam', 'test.bam.bai', 'data/test.cram',
             # path with common prefix but not sharded VCFs
-            b'gs://test_bucket/data/test.vcf.gz', b'gs://test_bucket/data/test-101.vcf.gz',
-            b'gs://test_bucket/data/test-102.vcf.gz',
+            'data/test.vcf.gz', 'data/test-101.vcf.gz', 'data/test-102.vcf.gz',
             # sharded VCFs
-            b'gs://test_bucket/sharded/test-101.vcf.gz', b'gs://test_bucket/sharded/test-102.vcf.gz',
-            b'gs://test_bucket/sharded/test-2345.vcf.gz\n'
-        ]), None
+            'sharded/test-101.vcf.gz', 'sharded/test-102.vcf.gz', 'sharded/test-2345.vcf.gz',
+        ]]})
         response = self.client.get(url, content_type='application/json')
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), {response_key: expected_files})
-        mock_subprocess.assert_has_calls([
-            mock.call('gsutil ls gs://test_bucket', stdout=-1, stderr=-1, shell=True),  # nosec
-            mock.call().communicate(),
-            mock.call('gsutil ls gs://test_bucket/**', stdout=-1, stderr=-1, shell=True),  # nosec
-            mock.call().communicate(),
-        ])
-        mock_file_logger.info.assert_has_calls([
-            mock.call('==> gsutil ls gs://test_bucket', self.manager_user),
-            mock.call('==> gsutil ls gs://test_bucket/**', self.manager_user),
-        ])
+        self.assertListEqual([call.request.url for call in responses.calls], [list_url])
 
 
 @mock.patch('seqr.utils.add_data_utils.LOADING_DATASETS_DIR', 'gs://seqr-loading-temp/v3.1')

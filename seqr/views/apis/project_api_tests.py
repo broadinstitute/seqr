@@ -874,7 +874,6 @@ class ProjectAPITest(object):
         self.assertSetEqual(set(response_json['sampleGuids']), set(guid_map.values()))
 
         # test notifications
-        expected_requests = []
         if self.TEMP_DIR.startswith('gs://'):
             self.assertListEqual([call.request.method for call in responses.calls], ['GET', *['POST' for _ in guid_map]])
             self.assertEqual(

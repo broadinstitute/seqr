@@ -1,5 +1,6 @@
 import glob
 import gzip
+import io
 import os
 
 from seqr.utils.google_storage_utils import is_google_bucket_file_path, does_gs_file_exist, google_bucket_file_stream, \
@@ -12,9 +13,9 @@ def does_file_exist(file_path):
     return os.path.isfile(file_path)
 
 
-def list_files(files_dir):
-    if is_google_bucket_file_path(files_dir):
-        return get_gs_files(files_dir)
+def list_files(files_dir, whole_bucket=False):
+    if whole_bucket or is_google_bucket_file_path(files_dir):
+        return get_gs_files(files_dir, whole_bucket=whole_bucket)
     return _list_local_wildcard_files(f'{files_dir.rstrip("/")}/**', recursive=True)
 
 
@@ -52,8 +53,13 @@ def file_bytes_iter(file_path, first_byte, last_byte, raw_content=False):
             data = f.read(last_byte - first_byte+1)
 
     if file_path.endswith('gz'):
-        data = gzip.decompress(data)
-    for line in data:
-        if not raw_content:
-            line = line.decode('utf-8')
-        yield line
+        lines = gzip.open(io.BytesIO(data))
+    else:
+        lines = data.splitlines(keepends=True)
+    try:
+        for line in lines:
+            if not raw_content:
+                line = line.decode('utf-8')
+            yield line
+    except EOFError:
+        return

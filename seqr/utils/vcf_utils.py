@@ -214,8 +214,10 @@ def _validate_valid_vcf_name(data_path, dataset_type, path_name):
     return files_to_check
 
 
-def get_vcf_list(data_path):
-    file_list = list_files(data_path)
+def get_vcf_list(data_path, whole_bucket=False):
+    file_list = list_files(data_path, whole_bucket=whole_bucket)
+    if whole_bucket:
+        data_path = f'gs://{data_path}'
     data_path_list = [path.replace(data_path, '') for path in file_list if path.endswith(VCF_FILE_EXTENSIONS)]
     return _merge_sharded_vcf(data_path_list)
 

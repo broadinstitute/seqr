@@ -9,7 +9,7 @@ import os
 from tqdm import tqdm
 
 from seqr.models import Individual, Project, RnaSample, RnaSeqOutlier, RnaSeqTpm, RnaSeqSpliceOutlier
-from seqr.utils.file_utils import file_iter, list_wildcard_match_files
+from seqr.utils.file_utils import file_iter
 from seqr.utils.google_storage_utils import is_google_bucket_file_path, cp_file_from_gs
 from seqr.utils.logging_utils import SeqrLogger
 from seqr.utils.middleware import ErrorsWarningsException

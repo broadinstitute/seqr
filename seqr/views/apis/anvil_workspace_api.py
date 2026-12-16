@@ -84,13 +84,13 @@ def grant_workspace_access(request, namespace, name):
 
 def _get_workspace_bucket(namespace, name, workspace_meta):
     bucket_name = workspace_meta['workspace']['bucketName']
-    return 'gs://{bucket}'.format(bucket=bucket_name.rstrip('/'))
+    return bucket_name.rstrip('/')
 
 
 @anvil_workspace_access_required(meta_fields=['workspace.bucketName'])
 def get_anvil_vcf_list(request, *args):
     bucket_path = _get_workspace_bucket(*args)
-    data_path_list = get_vcf_list(bucket_path)
+    data_path_list = get_vcf_list(bucket_path, whole_bucket=True)
 
     return create_json_response({'dataPathList': data_path_list})
 
@@ -98,9 +98,9 @@ def get_anvil_vcf_list(request, *args):
 @anvil_workspace_access_required(meta_fields=['workspace.bucketName'])
 def get_anvil_igv_options(request, *args):
     bucket_path = _get_workspace_bucket(*args)
-    file_list = get_gs_files(bucket_path)
+    file_list = get_gs_files(bucket_path, whole_bucket=True)
     igv_options = [
-        {'name': path.replace(bucket_path, ''), 'value': path} for path in file_list
+        {'name': path.replace(f'gs://{bucket_path}', ''), 'value': path} for path in file_list
         if path.endswith(IgvSample.SAMPLE_TYPE_FILE_EXTENSIONS[IgvSample.SAMPLE_TYPE_ALIGNMENT])
     ]
 

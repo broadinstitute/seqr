@@ -53,9 +53,12 @@ def cp_file_from_gs(gs_path, local_dir):
     blob.download_to_filename(local_path)
 
 
-def get_gs_files(gs_path, **kwargs):
-    bucket, prefix = _parse_gs_path(gs_path.rstrip('/'))
-    return [f'gs://{bucket.name}/{blob.name}' for blob in bucket.list_blobs(prefix=f'{prefix}/', **kwargs)]
+def get_gs_files(gs_path, whole_bucket=False, **kwargs):
+    bucket, prefix = (storage.Client().bucket(gs_path), None) if whole_bucket \
+        else _parse_gs_path(gs_path.rstrip('/'))
+    if prefix:
+        kwargs['prefix'] = f'{prefix}/'
+    return [f'gs://{bucket.name}/{blob.name}' for blob in bucket.list_blobs(**kwargs)]
 
 
 def get_gs_wildcard_match_files(gs_path):

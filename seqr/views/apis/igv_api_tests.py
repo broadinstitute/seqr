@@ -27,7 +27,7 @@ class IgvAPITest(AnvilAuthenticationTestCase):
     @mock.patch('seqr.views.utils.terra_api_utils.SERVICE_ACCOUNT_CREDENTIALS')
     def test_proxy_google_to_igv(self, mock_credentials, mock_datetime):
         mock_datetime.now.return_value = datetime(2021, 1, 1)
-        mock_credentials.token = 'token1'
+        mock_credentials.token = 'token1'  # nosec B105
         mock_credentials.expiry = datetime(2021, 1, 1)
 
         exists_url = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/NA20870.cram.bam.bai?fields=name&prettyPrint=false'
@@ -63,7 +63,7 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(len(responses.calls), 0)
 
         mock_credentials.refresh.reset_mock()
-        mock_credentials.token = 'token3'
+        mock_credentials.token = 'token3'  # nosec B105
         mock_credentials.expiry = datetime(2021, 1, 2)
         sample = IgvSample.objects.get(guid=OTHER_GS_SAMPLE_GUID)
         sample.file_path = sample.file_path.replace('datasets-gcnv', 'fc-secure-datasets-gcnv')
