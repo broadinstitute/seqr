@@ -3,7 +3,8 @@
 ## dev
 
 ## 12/15/26
-* Updates gene constraint metrics from gnomAD v2.1.1 to gnomAD v4.1.2, loaded by `update_all_reference_data`
+* Updates gene constraint metrics from gnomAD v2.1.1 to gnomAD v4.1.2, loaded by `update_all_reference_data` (REQUIRES DB MIGRATION)
+* Changes the expected input to the SV pipeline from GATK processed VCFs to raw DRAGEN VCFs (REQUIRES DB MIGRATION)
 
 ## 12/6/26
 * Adds Strict-Transport-Security header to restrict all traffic to HTTPS
