@@ -97,10 +97,12 @@ class Command(BaseCommand):
     @staticmethod
     def _update_gencode(current_data_version, gene_symbol_change_dir):
         # Download latest version first, and then add any genes from old releases not included in the latest release
-        # Old gene ids are used in the gene constraint table and other datasets, as well as older sequencing data
+        # Old gene ids are used in other datasets, as well as older sequencing data
         new_versions = GeneInfo.ALL_GENCODE_VERSIONS
         if current_data_version:
-            new_versions = new_versions[:new_versions.index(current_data_version.version)]
+            # A new minor version of the loaded release reloads only that release
+            current_release = current_data_version.version.split('.')[0]
+            new_versions = new_versions[:max(new_versions.index(current_release), 1)]
 
         existing_gene_ids = set()
         existing_transcript_ids = set()

@@ -48,41 +48,27 @@ class WriteExistingVariantsVcfTask(BaseVCFTask):
         with parquet.open() as f:
             df = pd.read_parquet(f)
 
-        df['svType'] = df['svType'].str.decode('utf-8')
-        df['chrom'], df['pos'] = self._chrom_pos(df['xpos'])
-        df['endChrom'], df['end'] = self._chrom_pos(df['xpos_end'])
-        info = 'SVTYPE=' + df['svType']
-        info += ';END=' + df['end'].astype(str)
-        info += ';SVLEN=' + (df['end'] - df['pos']).astype(str)
-        has_end_chrom = df['endChrom'] != df['chrom']
-        info[has_end_chrom] += ';CHR2=chr' + df.loc[has_end_chrom, 'endChrom']
-        vcf_df = pd.DataFrame(
-            {
-                'CHROM': 'chr' + df['chrom'],
-                'POS': df['pos'],
-                'ID': df['variant_id'],
-                'REF': 'N',
-                'ALT': '<' + df['svType'] + '>',
-                'QUAL': '.',
-                'FILTER': '.',
-                'INFO': info,
-                'FORMAT': 'GT',
-                'seqr_existing': '1/1',
-            },
-        ).sort_values(['CHROM', 'POS'])
+        df['SVTYPE'] = df['svType'].str.decode('utf-8')
+        df['#CHROM'], df['POS'] = self._chrom_pos(df['xpos'])
+        df['CHR2'], df['END'] = self._chrom_pos(df['xpos_end'])
+        df['SVLEN'] = (df['END'] - df['POS']).astype(str)
+        df['END'] = df['END'].astype(str)
+        df['CHR2'] = df['CHR2'].mask(df['CHR2'] == df['#CHROM'])
+        df['ID'] = df['variant_id']
+        df['REF'] = 'N'
+        df['ALT'] = '<' + df['SVTYPE'] + '>'
+        df['QUAL'] = '.'
+        df['FILTER'] = '.'
+        df['FORMAT'] = 'GT'
+        df['seqr_existing'] = '1/1'
+        df = df.sort_values(['#CHROM', 'POS'])
 
         max_key = df['key_'].max() if len(df) else 0
-        header = self.format_vcf_header(['seqr_existing'], [f'##maxKey={max_key}'])
-
-        vcf_target = luigi.LocalTarget(is_tmp=True, format=luigi.format.Nop)
-        with vcf_target.open('w') as f:
-            f.write(header.encode())
-            vcf_df.to_csv(f, sep='\t', header=False, index=False)
-
+        vcf_target = self.export_vcf(df, ['seqr_existing'], [f'##maxKey={max_key}'])
         return [vcf_target]
 
     @staticmethod
     def _chrom_pos(xpos: pd.Series) -> tuple[pd.Series, pd.Series]:
         chrom = (xpos // 1_000_000_000).astype(str).replace({'23': 'X', '24': 'Y'})
         pos = xpos % 1_000_000_000
-        return chrom, pos
+        return 'chr' + chrom, pos

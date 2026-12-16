@@ -33,6 +33,13 @@ SAVED_VARIANT_RESPONSE_KEYS = {
     'genesById', 'locusListsByGuid', 'rnaSeqData', 'mmeSubmissionsByGuid', 'transcriptsById', 'phenotypeGeneScores',
 }
 
+CONSTRAINT_TRANSCRIPT = {
+    'transcriptId': 'ENST00000258436', 'geneId': 'ENSG00000135953', 'isManeSelect': True, 'canonical': False,
+    'constraints': {
+        'louef': 1.606, 'louefRank': 0, 'misZ': -0.7773, 'misZRank': 1, 'pli': 0.00090576, 'pliRank': 1, 'totalTranscripts': 1,
+    },
+}
+
 COMPOUND_HET_3_JSON = {
     'key': 113,
     'alt': 'C',
@@ -217,7 +224,7 @@ class SavedVariantAPITest(ClickhouseSearchTestCase):
 
         self.assertDictEqual(
             response_json['transcriptsById'],
-            {'ENST00000258436': {'isManeSelect': True, 'refseqId': 'NM_017900.2', 'transcriptId': 'ENST00000258436'}},
+            {'ENST00000258436': {**CONSTRAINT_TRANSCRIPT, 'refseqId': 'NM_017900.2'}},
         )
 
         self.assertDictEqual(response_json['rnaSeqData'], {'I000001_na19675': {
@@ -412,7 +419,8 @@ class SavedVariantAPITest(ClickhouseSearchTestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         response_json = response.json()
-        self.assertSetEqual(set(response_json.keys()), SAVED_VARIANT_RESPONSE_KEYS - {'omimIntervals', 'transcriptsById'})
+        self.assertSetEqual(set(response_json.keys()), SAVED_VARIANT_RESPONSE_KEYS - {'omimIntervals'})
+        self.assertDictEqual(response_json['transcriptsById'], {'ENST00000258436': CONSTRAINT_TRANSCRIPT})
         self.assertSetEqual(set(response_json['savedVariantsByGuid']['SV0000002_1248367227_r0390_100'].keys()), fields)
         self.assertSetEqual(set(response_json['variantsById']['1-248367227-TC-T'].keys()), {
             *variant_fields, *SAVED_VARIANT_DETAIL_FIELDS, 'discoveryTags', 'noAccessDiscoveryFamilies', 'screenRegionType', 'sortedRegulatoryFeatureConsequences', 'sortedMotifFeatureConsequences',

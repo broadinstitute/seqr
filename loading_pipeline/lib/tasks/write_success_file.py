@@ -13,11 +13,20 @@ from loading_pipeline.lib.tasks.dataproc.run_pipeline_on_dataproc import (
 from loading_pipeline.lib.tasks.files import GCSorLocalTarget
 from loading_pipeline.lib.tasks.run_pipeline import RunPipelineTask
 from loading_pipeline.lib.tasks.sv.run_pipeline import RunSvPipelineTask
+from loading_pipeline.lib.tasks.write_validation_errors_for_run import (
+    UpdatedValidationErrorsForRunTask,
+)
 
 
 @luigi.util.inherits(BaseLoadingRunParams)
 class WriteSuccessFileTask(luigi.Task):
     attempt_id = luigi.IntParameter()
+
+    def complete(self) -> luigi.Target:
+        if self.clone(UpdatedValidationErrorsForRunTask).output().exists():
+            msg = 'Previous attempt failed validation'
+            raise RuntimeError(msg)
+        return super().complete()
 
     def output(self) -> luigi.Target:
         return GCSorLocalTarget(

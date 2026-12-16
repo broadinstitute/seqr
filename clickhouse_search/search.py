@@ -605,8 +605,12 @@ def _get_valid_samples(families, dataset_type, sample_type, allow_no_samples):
 def _get_sample_metadata(individuals, affected_family_only, annotate_affected_males):
     skip_individual_guid = individuals.values('family__project_id').distinct().count() > 1
     family_array_kwargs = {'distinct': True}
+    sample_array_kwargs = {'distinct': True}
     if affected_family_only:
         family_array_kwargs['filter'] = Q(affected=Individual.AFFECTED_STATUS_AFFECTED)
+        sample_array_kwargs['filter'] = Q(
+            family__in=individuals.filter(affected=Individual.AFFECTED_STATUS_AFFECTED).values('family'),
+        )
     annotations = {
         'project_guids': ArrayAgg('family__project__guid', distinct=True),
         'family_guids': ArrayAgg('family__guid', **family_array_kwargs),
@@ -623,7 +627,7 @@ def _get_sample_metadata(individuals, affected_family_only, annotate_affected_ma
         annotations['samples'] = ArrayAgg(JSONObject(
             affected='affected', sex='sex', sample_id='individual_id', sample_type='active_datasets__sample_type',
             family_guid=F('family__guid'), individual_guid=F('guid'),
-        ), distinct=True)
+        ), **sample_array_kwargs)
 
     return individuals.aggregate(**annotations)
 
@@ -752,8 +756,9 @@ def _prioritized_gene_sort(gene_ids, families):
 OMIM_SORT = 'in_omim'
 GENE_SORTS = {
     'constraint': lambda gene_ids, _: {
-        agg['gene__gene_id']: agg['mis_z_rank'] + agg['pLI_rank'] for agg in
-        GeneConstraint.objects.filter(gene__gene_id__in=gene_ids).values('gene__gene_id', 'mis_z_rank', 'pLI_rank')
+        gene_id: mis_z_rank + louef_rank for gene_id, mis_z_rank, louef_rank in GeneConstraint.objects.filter(
+            Q(transcript__is_mane_select=True) | Q(transcript__canonical=True), transcript__gene__gene_id__in=gene_ids,
+        ).order_by('transcript__is_mane_select').values_list('transcript__gene__gene_id', 'mis_z_rank', 'louef_rank')
     },
     OMIM_SORT: lambda gene_ids, _: set(Omim.objects.filter(
         gene__gene_id__in=gene_ids, phenotype_mim_number__isnull=False,
