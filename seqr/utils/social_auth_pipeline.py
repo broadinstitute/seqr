@@ -25,6 +25,12 @@ def validate_user_exist(backend, response, user=None, *args, **kwargs):
         return _redirect_login_error('no_account', backend)
 
 
+def validate_next_redirect(backend, *args, **kwargs):
+    next_param = backend.strategy.session_get('next')
+    if next_param and next_param.startswith('//'):
+        backend.strategy.session_set('next', None)
+
+
 def _redirect_login_error(error, backend):
     params = ''
     next_param = backend.strategy.session_get('next')
