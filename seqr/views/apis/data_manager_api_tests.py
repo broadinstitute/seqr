@@ -3,6 +3,7 @@ from datetime import datetime
 from django.urls.base import reverse
 import json
 import mock
+import os
 from requests import HTTPError
 import responses
 
@@ -70,6 +71,7 @@ RNA_SPLICE_SAMPLE_DATA = {
     PLACEHOLDER_GUID: json.dumps(SAMPLE_GENE_SPLICE_DATA2) + '\n',
 }
 RNA_FILENAME_TEMPLATE = 'rna_sample_data__{}__2020-04-15T00:00:00'
+TEMP_FILE_UPLOAD_URL = 'https://mock-storage.googleapis.com/upload/storage/v1/b/seqr-scratch-temp/o?uploadType=multipart'
 RNA_OUTLIER_REQUIRED_COLUMNS = 'geneID, pValue, padjust, sampleID, zScore'
 RNA_TPM_REQUIRED_COLUMNS = 'Name OR gene_id, TPM, sample_id'
 RNA_SPLICE_OUTLIER_REQUIRED_COLUMNS = 'chrom OR seqnames, counts, deltaIntronJaccardIndex OR deltaPsi, end, geneID OR hgncSymbol, meanCounts, meanTotalCounts, pAdjust OR padjust, pValue, sampleID, start, strand, totalCounts, type'
@@ -511,7 +513,6 @@ class DataManagerAPITest(AirtableTest):
         expected_logs = [
             ('Fetching Samples records 0-1 from airtable', None),
             ('Fetched 10 Samples records from airtable', None),
-            (f'==> gsutil cp {file} tmp/temp_uploads/{file_path}', None),
         ] + [(info_log, None) for info_log in info or []] + [
             (warn_log, {'severity': 'WARNING'}) for warn_log in warnings or []
         ]
@@ -542,6 +543,9 @@ class DataManagerAPITest(AirtableTest):
     def test_update_rna_splice_outlier(self, *args, **kwargs):
         self._test_update_rna_seq('S', *args, **kwargs)
 
+    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch('google.cloud.storage.blob.os.remove', lambda *args: True)
+    @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
     @mock.patch('seqr.views.utils.airtable_utils.BASE_URL', 'https://seqr.broadinstitute.org/')
     @mock.patch('seqr.utils.communication_utils.BASE_URL', 'https://test-seqr.org/')
     @mock.patch('seqr.utils.add_data_utils.SEQR_SLACK_DATA_ALERTS_NOTIFICATION_CHANNEL', 'seqr-data-loading')
@@ -552,11 +556,10 @@ class DataManagerAPITest(AirtableTest):
     @mock.patch('seqr.views.utils.dataset_utils.datetime')
     @mock.patch('seqr.views.utils.dataset_utils.os.mkdir')
     @mock.patch('seqr.views.utils.dataset_utils.os.rename')
-    @mock.patch('seqr.utils.file_utils.subprocess.Popen')
     @mock.patch('seqr.utils.file_utils.open')
     @mock.patch('seqr.utils.file_utils.gzip.open')
     @responses.activate
-    def _test_update_rna_seq(self, data_type, mock_open, mock_unzipped_open, mock_subprocess,
+    def _test_update_rna_seq(self, data_type, mock_open, mock_unzipped_open,
                             mock_rename, mock_mkdir, mock_datetime, mock_send_slack, mock_send_email):
         url = reverse(update_rna_seq)
         self.check_pm_login(url)
@@ -571,30 +574,38 @@ class DataManagerAPITest(AirtableTest):
         # Test errors
         body = {'dataType': data_type, 'file': 'gs://rna_data/muscle_samples.tsv'}
         mock_datetime.now.return_value = datetime(2020, 4, 15)
-        mock_subprocess.return_value.wait.return_value = 1
-        mock_subprocess.return_value.stdout = [b'CommandException: No URLs matched gs://rna_data/muscle_samples.tsv']
+        muscle_download_url = 'https://mock-storage.googleapis.com/download/storage/v1/b/rna_data/o/muscle_samples.tsv?alt=media'
+        responses.add(responses.GET, muscle_download_url, status=404)
         self.reset_logs()
         response = self._assert_expected_pm_access(
             lambda: self.client.post(url, content_type='application/json', data=json.dumps(body)), status_code=400,
         )
-        self.assertDictEqual(response.json(), {'error': 'Run command failed: CommandException: No URLs matched gs://rna_data/muscle_samples.tsv'})
+        self.assertDictEqual(response.json(), {'error': 'File not found: gs://rna_data/muscle_samples.tsv'})
 
-        mock_subprocess.return_value.wait.return_value = 0
+        responses.replace(responses.GET, muscle_download_url, headers={'X-Goog-Hash': 'crc32c=AAAAAA=='})
         def _set_file_iter_stdout(rows):
-            mock_unzipped_open.return_value.__enter__.return_value.__iter__.return_value = [
+            mock_files[f'tmp/temp_uploads/{file_path}/muscle_samples.tsv'].__enter__.return_value.__iter__.return_value = [
                 ('\t'.join([str(col) for col in row]) + '\n') for row in rows
             ]
 
         file_path = RNA_FILENAME_TEMPLATE.format(data_type)
         mock_files = defaultdict(mock.MagicMock)
-        mock_open.side_effect = lambda file_name, *args: mock_files[file_name]
+        def _open_file(file_name, *args):
+            mock_files[file_name].__enter__.return_value.name = file_name
+            return mock_files[file_name]
+        mock_unzipped_open.side_effect = _open_file
+        mock_open.side_effect = lambda file, *args: mock_files[getattr(file, 'name', file)]
         def _set_gzip_file_iter_stdout(mock_file, rows):
-            mock_file.__enter__.return_value.__iter__.return_value = [
-                ('\t'.join([str(col) for col in row]) + '\n').encode() for row in rows
+            mock_file.__iter__.return_value = [
+                '\t'.join([str(col) for col in row]) + '\n' for row in rows
             ]
 
-        _set_file_iter_stdout([])
         invalid_body = {**body, 'file': body['file'].replace('tsv', 'xlsx')}
+        responses.add(
+            responses.GET,
+            'https://mock-storage.googleapis.com/download/storage/v1/b/rna_data/o/muscle_samples.xlsx?alt=media',
+            headers={'X-Goog-Hash': 'crc32c=AAAAAA=='},
+        )
         response = self.client.post(url, content_type='application/json', data=json.dumps(invalid_body))
         self.assertEqual(response.status_code, 400)
         self.assertDictEqual(
@@ -657,12 +668,14 @@ class DataManagerAPITest(AirtableTest):
 
         _set_gzip_file_iter_stdout(mock_files[f'tmp/temp_uploads/{file_path}/muscle_samples.tsv.gz'], [header, loaded_data_row])
         body['file'] = 'gs://rna_data/muscle_samples.tsv.gz'
+        muscle_gz_download_url = 'https://mock-storage.googleapis.com/download/storage/v1/b/rna_data/o/muscle_samples.tsv.gz?alt=media'
+        responses.add(responses.GET, muscle_gz_download_url, headers={'X-Goog-Hash': 'crc32c=AAAAAA=='})
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()['errors'][0], 'No new samples detected')
 
         mock_send_slack.reset_mock()
-        mock_subprocess.reset_mock()
+        responses.calls.reset()
         self.reset_logs()
         body['skipNewSampleValidation'] = True
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
@@ -677,8 +690,8 @@ class DataManagerAPITest(AirtableTest):
         self.assertEqual(model_cls.objects.count(), params['initial_model_count'])
         mock_send_slack.assert_not_called()
         mock_send_email.assert_not_called()
-        self.assertEqual(mock_subprocess.call_count, 1)
-        mock_subprocess.assert_called_with(f'gsutil cp {body["file"]} tmp/temp_uploads/{file_path}', stdout=-1, stderr=-2, shell=True) # nosec
+        self.assertEqual(len(responses.calls), 2)
+        self.assertEqual(responses.calls[1].request.url, muscle_gz_download_url)
 
         def _test_basic_data_loading(data, num_parsed_samples, num_loaded_samples, new_sample_individual_id, body,
                                      project_names, num_created_samples=1, warnings=None, additional_logs=None):
@@ -709,9 +722,9 @@ class DataManagerAPITest(AirtableTest):
             }})]
             self._has_expected_file_loading_logs(
                 'gs://rna_data/new_muscle_samples.tsv.gz', file_path, info=info, warnings=warnings, user=self.data_manager_user,
-                additional_logs=additional_logs, additional_logs_offset=3)
+                additional_logs=additional_logs, additional_logs_offset=2)
 
-            self.assertEqual(len(responses.calls), 1)
+            self.assertEqual(len(responses.calls), 2 + num_loaded_samples)
             self.assert_expected_airtable_call(
                 call_index=0,
                 filter_formula="AND(LEN({PassingCollaboratorSampleIDs})>0,OR(SEARCH('RNA ready to load',ARRAYJOIN(PDOStatus,';'))))",
@@ -724,7 +737,9 @@ class DataManagerAPITest(AirtableTest):
         mock_open.reset_mock()
         for mock_file in mock_files.values():
             mock_file.reset_mock()
-        mock_subprocess.reset_mock()
+        new_muscle_download_url = 'https://mock-storage.googleapis.com/download/storage/v1/b/rna_data/o/new_muscle_samples.tsv.gz?alt=media'
+        responses.add(responses.GET, new_muscle_download_url, headers={'X-Goog-Hash': 'crc32c=AAAAAA=='})
+        responses.add(responses.POST, TEMP_FILE_UPLOAD_URL, json={})
         self.reset_logs()
         body.update({'ignoreExtraSamples': True, 'file': RNA_FILE_ID})
         warnings = [
@@ -771,14 +786,9 @@ class DataManagerAPITest(AirtableTest):
         self.assertSetEqual(set(response_json['sampleGuids']), {sample_guid, new_sample_guid})
 
         # test correct file interactions
-        expected_subprocess_calls = [
-            f'gsutil cp {RNA_FILE_ID} tmp/temp_uploads/{file_path}',
-            f'gsutil mv tmp/temp_uploads/{file_path}/*.json.gz gs://seqr-scratch-temp/{file_path}',
-        ]
-        self.assertEqual(mock_subprocess.call_count, len(expected_subprocess_calls))
-        mock_subprocess.assert_has_calls([call for calls in [
-            [mock.call(command, stdout=-1, stderr=-2, shell=True), mock.call().wait()] for command in expected_subprocess_calls  # nosec
-        ] for call in calls])
+        self.assertEqual(responses.calls[1].request.url, new_muscle_download_url)
+        self._assert_upload_call(responses.calls[2], f'{file_path}/{sample_guid}.json.gz')
+        self._assert_upload_call(responses.calls[3], f'{file_path}/{new_sample_guid}.json.gz')
         mock_mkdir.assert_any_call(f'tmp/temp_uploads/{file_path}')
         filename = f'tmp/temp_uploads/{file_path}/{new_sample_guid}.json.gz'
         expected_files = {
@@ -796,6 +806,10 @@ class DataManagerAPITest(AirtableTest):
         # test loading new data without deleting existing data
         data = [params['no_existing_data']]
         _test_basic_data_loading(data, 1, 1, 2, body, '1kg project nåme with uniçøde')
+
+    def _assert_upload_call(self, call, file_name):
+        self.assertEqual(call.request.url, TEMP_FILE_UPLOAD_URL)
+        self.assertEqual(json.loads(call.request.body.decode().split('\r\n')[3])['name'], file_name)
 
     def _assert_expected_file_open(self, mock_rename, mock_open, expected_file_names):
         file_rename = {call.args[1]: call.args[0] for call in mock_rename.call_args_list}
@@ -1380,10 +1394,6 @@ class LocalDataManagerAPITest(AuthenticationTestCase, DataManagerAPITest):
         self.mock_unzipped_file_iter = self.mock_unzipped_open.return_value.__enter__.return_value.__iter__
         self.mock_unzipped_file_iter.return_value = []
         self.addCleanup(patcher.stop)
-        patcher = mock.patch('seqr.utils.file_utils.subprocess.Popen')
-        self.mock_subprocess = patcher.start()
-        self.mock_subprocess.side_effect = [self.mock_file_iter]
-        self.addCleanup(patcher.stop)
         patcher = mock.patch('seqr.utils.add_data_utils.LOADING_DATASETS_DIR', self.TRIGGER_CALLSET_DIR)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -1503,14 +1513,6 @@ class AnvilDataManagerAPITest(AnvilAuthenticationTestCase, DataManagerAPITest):
     VCF_SAMPLES = [s for s in VCF_SAMPLES if s != 'NA21234']
 
     def setUp(self):
-        patcher = mock.patch('seqr.utils.file_utils.subprocess.Popen')
-        self.mock_subprocess = patcher.start()
-        self.mock_does_file_exist = mock.MagicMock()
-        self.mock_file_iter = mock.MagicMock()
-        self.mock_file_iter.stdout = []
-        self.mock_file_iter.wait.return_value = 0
-        self.mock_subprocess.side_effect = [self.mock_does_file_exist, self.mock_file_iter]
-        self.addCleanup(patcher.stop)
         patcher = mock.patch('seqr.utils.add_data_utils.safe_post_to_slack')
         self.mock_slack = patcher.start()
         self.addCleanup(patcher.stop)

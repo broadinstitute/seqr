@@ -684,7 +684,8 @@ class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
         ])
 
         # Test a valid operation
-        self.mock_subprocess.return_value.wait.side_effect = [0, 0, 1, 0]
+        responses.calls.reset()
+        responses.add(responses.GET, GENE_FILE_EXISTS_URL, status=404)
         self._set_load_file_iter(LOAD_SAMPLE_DATA_ALL_PENDING)
         mock_compute_indiv_guid.side_effect = ['I0000020_hg00735', 'I0000021_hg00736']
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_ADD_DATA))
