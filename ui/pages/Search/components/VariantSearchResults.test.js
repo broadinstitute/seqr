@@ -34,7 +34,7 @@ test('shallow-render without crashing', () => {
 test('renders the single variant page', () => {
   const store = configureStore()({
     ...STATE,
-    searchedVariantIds: [VARIANT.variantId],
+    searchedVariantFamilies: [[VARIANT.variantId, VARIANT.familyGuids]],
     variantsById: { [VARIANT.variantId]: VARIANT },
   })
 
