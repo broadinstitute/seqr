@@ -1,14 +1,13 @@
 import json
 import mock
 import responses
-import subprocess # nosec
+from datetime import datetime
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls.base import reverse
 from seqr.models import IgvSample
 from seqr.views.apis.igv_api import fetch_igv_track, receive_igv_table_handler, update_individual_igv_sample, \
     receive_bulk_igv_table_handler
-from seqr.views.apis.igv_api import GS_STORAGE_ACCESS_CACHE_KEY
 from seqr.views.utils.test_utils import AnvilAuthenticationTestCase
 
 STREAMING_READS_CONTENT = [b'CRAM\x03\x83', b'\\\t\xfb\xa3\xf7%\x01', b'[\xfc\xc9\t\xae']
@@ -19,29 +18,24 @@ OTHER_GS_SAMPLE_GUID = 'S000147_na20870'
 
 
 @mock.patch('seqr.views.utils.permissions_utils.PM_USER_GROUP', 'project-managers')
-@mock.patch('seqr.utils.file_utils.subprocess.Popen')
+@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
 class IgvAPITest(AnvilAuthenticationTestCase):
     fixtures = ['users', 'social_auth', '1kg_project']
 
     @responses.activate
-    @mock.patch('seqr.utils.file_utils.logger')
-    @mock.patch('seqr.views.apis.igv_api.safe_redis_get_json')
-    @mock.patch('seqr.views.apis.igv_api.safe_redis_set_json')
-    def test_proxy_google_to_igv(self, mock_set_redis, mock_get_redis, mock_file_logger, mock_subprocess):
-        mock_ls_subprocess = mock.MagicMock()
-        mock_access_token_subprocess = mock.MagicMock()
-        mock_subprocess.side_effect = [mock_ls_subprocess, mock_access_token_subprocess]
-        mock_ls_subprocess.stdout = iter([b'CommandException: One or more URLs matched no objects.'])
-        mock_ls_subprocess.wait.return_value = 1
-        mock_access_token_subprocess.stdout = iter([b'token1\n', b'token2\n'])
-        mock_access_token_subprocess.wait.return_value = 0
-        mock_get_redis.return_value = None
+    @mock.patch('seqr.views.utils.terra_api_utils.datetime')
+    @mock.patch('seqr.views.utils.terra_api_utils.SERVICE_ACCOUNT_CREDENTIALS')
+    def test_proxy_google_to_igv(self, mock_credentials, mock_datetime):
+        mock_datetime.now.return_value = datetime(2021, 1, 1)
+        mock_credentials.token = 'token1'  # nosec B105
+        mock_credentials.expiry = datetime(2021, 1, 1)
 
-        responses.add(responses.GET, 'https://storage.googleapis.com/readviz/NA20870.cram.bai',
+        exists_url = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/NA20870.cram.bam.bai?fields=name&prettyPrint=false'
+        track_url = 'https://storage.googleapis.com/readviz/NA20870.cram.bai'
+        responses.add(responses.GET, exists_url, status=404)
+        responses.add(responses.GET, track_url,
                       stream=True,
                       body=b'\n'.join(STREAMING_READS_CONTENT), status=206)
-        responses.add(responses.POST, 'https://www.googleapis.com/oauth2/v1/tokeninfo',
-                      body=b'{"expires_in": 3599}', status=200)
 
         url = reverse(fetch_igv_track, args=[GS_SAMPLE_GUID, 'gs://readviz/NA20870.cram.bam.bai'])
         self.check_require_login(url)
@@ -51,39 +45,32 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(responses.calls[1].request.headers.get('Range'), 'bytes=100-200')
         self.assertEqual(responses.calls[1].request.headers.get('Authorization'), 'Bearer token1')
         self.assertIsNone(responses.calls[1].request.headers.get('x-goog-user-project'))
-        mock_get_redis.assert_called_with(GS_STORAGE_ACCESS_CACHE_KEY)
-        mock_set_redis.assert_called_with(GS_STORAGE_ACCESS_CACHE_KEY, 'token1', expire=3594)
-        mock_subprocess.assert_has_calls([
-            mock.call('gsutil ls gs://readviz/NA20870.cram.bam.bai', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, shell=True),  # nosec
-            mock.call('gcloud auth print-access-token', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, shell=True),  # nosec
-        ])
-        mock_ls_subprocess.wait.assert_called_once()
-        mock_access_token_subprocess.wait.assert_called_once()
-        mock_file_logger.warning.assert_any_call(
-            'CommandException: One or more URLs matched no objects.', self.no_access_user)
+        self.assertListEqual([call.request.url for call in responses.calls], [exists_url, track_url])
+        mock_credentials.refresh.assert_called_once()
 
-        mock_subprocess.reset_mock()
+        responses.calls.reset()
         response = self.client.get(url + ' | some command')
         self.assertEqual(response.status_code, 403)
-        mock_subprocess.assert_not_called()
+        self.assertEqual(len(responses.calls), 0)
 
         response = self.client.get(url + '.$ext!')
         self.assertEqual(response.status_code, 403)
-        mock_subprocess.assert_not_called()
+        self.assertEqual(len(responses.calls), 0)
 
         url = reverse(fetch_igv_track, args=[GS_SAMPLE_GUID, 'gs://some/other/path.bam'])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 403)
-        mock_subprocess.assert_not_called()
+        self.assertEqual(len(responses.calls), 0)
 
-        mock_get_redis.reset_mock()
-        mock_get_redis.return_value = 'token3'
-        mock_set_redis.reset_mock()
+        mock_credentials.refresh.reset_mock()
+        mock_credentials.token = 'token3'  # nosec B105
+        mock_credentials.expiry = datetime(2021, 1, 2)
         sample = IgvSample.objects.get(guid=OTHER_GS_SAMPLE_GUID)
         sample.file_path = sample.file_path.replace('datasets-gcnv', 'fc-secure-datasets-gcnv')
         sample.individual_id = 4
         sample.save()
-        responses.add(responses.GET, 'https://storage.googleapis.com/fc-secure-datasets-gcnv/NA20870.bed.gz',
+        anvil_project_track_url = 'https://storage.googleapis.com/fc-secure-datasets-gcnv/NA20870.bed.gz'
+        responses.add(responses.GET, anvil_project_track_url,
                       stream=True,
                       body=b'\n'.join(STREAMING_READS_CONTENT), status=200)
         url = reverse(fetch_igv_track, args=[OTHER_GS_SAMPLE_GUID, 'gs://fc-secure-datasets-gcnv/NA20870.bed.gz'])
@@ -93,12 +80,12 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.login_collaborator()
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
-        self.assertIsNone(responses.calls[2].request.headers.get('Range'))
-        self.assertEqual(responses.calls[2].request.headers.get('Authorization'), 'Bearer token3')
-        self.assertEqual(responses.calls[2].request.headers.get('x-goog-user-project'), 'anvil-datastorage')
-        mock_get_redis.assert_called_with(GS_STORAGE_ACCESS_CACHE_KEY)
-        mock_set_redis.assert_not_called()
-        mock_subprocess.assert_not_called()
+        self.assertListEqual([call.request.url for call in responses.calls], [anvil_project_track_url])
+        self.assertIsNone(responses.calls[0].request.headers.get('Range'))
+        self.assertEqual(responses.calls[0].request.headers.get('Authorization'), 'Bearer token3')
+        self.assertEqual(responses.calls[0].request.headers.get('x-goog-user-project'), 'anvil-datastorage')
+        mock_credentials.refresh.assert_not_called()
+        responses.calls.reset()
 
         sample = IgvSample.objects.get(guid=GS_SAMPLE_GUID)
         sample.individual_id = 19
@@ -107,7 +94,7 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         url = reverse(fetch_igv_track, args=[GS_SAMPLE_GUID, 'gs://readviz/NA20870.cram'])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 403)
-        mock_subprocess.assert_not_called()
+        self.assertEqual(len(responses.calls), 0)
 
         sample.file_path = 'gs://test_bucket/NA21987.cram'
         sample.save()
@@ -120,20 +107,19 @@ class IgvAPITest(AnvilAuthenticationTestCase):
 
     @mock.patch('seqr.utils.file_utils.os.path.isfile')
     @mock.patch('seqr.utils.file_utils.open')
-    def test_proxy_local_to_igv(self, mock_open, mock_isfile, mock_subprocess):
+    def test_proxy_local_to_igv(self, mock_open, mock_isfile):
         mock_isfile.side_effect = [False, True, False, True]
-        mock_subprocess.return_value.stdout = STREAMING_READS_CONTENT
+        mock_open.return_value.__enter__.return_value.read.return_value = b''.join(STREAMING_READS_CONTENT)
         mock_open.return_value.__enter__.return_value.__iter__.return_value = STREAMING_READS_CONTENT
 
         url = reverse(fetch_igv_track, args=[LOCAL_SAMPLE_GUID, '/readviz/NA19675.cram.bam.bai'])
         self.check_require_login(url)
         response = self.client.get(url, HTTP_RANGE='bytes=100-250')
         self.assertEqual(response.status_code, 206)
-        self.assertListEqual([val for val in response.streaming_content], STREAMING_READS_CONTENT)
-        mock_subprocess.assert_called_with(
-            'dd skip=100 count=151 bs=1 if=/readviz/NA19675.cram.bai status="none"',
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, shell=True)  # nosec
-        mock_open.assert_not_called()
+        self.assertListEqual([val for val in response.streaming_content], [b''.join(STREAMING_READS_CONTENT)])
+        mock_open.assert_called_once_with('/readviz/NA19675.cram.bai', 'rb')
+        mock_open.return_value.__enter__.return_value.seek.assert_called_once_with(100)
+        mock_open.return_value.__enter__.return_value.read.assert_called_once_with(151)
 
         # test no byte range
         response = self.client.get(url)
@@ -141,14 +127,19 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.assertListEqual([val for val in response.streaming_content], STREAMING_READS_CONTENT)
         mock_open.assert_called_with('/readviz/NA19675.cram.bai', 'rb')
 
-        mock_subprocess.reset_mock()
+        mock_open.reset_mock()
         url = reverse(fetch_igv_track, args=[LOCAL_SAMPLE_GUID, '/some/local/path.bam'])
         response = self.client.get(url)
         self.assertEqual(response.status_code, 403)
-        mock_subprocess.assert_not_called()
+        mock_open.assert_not_called()
 
-    def test_receive_alignment_table_handler(self, mock_subprocess):
-        mock_subprocess.return_value.wait.return_value = 0
+    @responses.activate
+    def test_receive_alignment_table_handler(self):
+        responses.add(
+            responses.POST,
+            'https://mock-storage.googleapis.com/upload/storage/v1/b/seqr-scratch-temp/o?uploadType=multipart',
+            json={},
+        )
         url = reverse(receive_igv_table_handler, args=[PROJECT_GUID])
         self.check_pm_login(url)
 
@@ -185,8 +176,7 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(response.status_code, 200)
 
     @mock.patch('seqr.views.apis.igv_api.load_uploaded_file')
-    def test_receive_bulk_alignment_table_handler(self, mock_load_uploaded_file, mock_subprocess):
-        mock_subprocess.return_value.wait.return_value = 0
+    def test_receive_bulk_alignment_table_handler(self, mock_load_uploaded_file):
         url = reverse(receive_bulk_igv_table_handler)
         self.check_pm_login(url)
 
@@ -252,8 +242,9 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         ])
 
 
+    @responses.activate
     @mock.patch('seqr.utils.file_utils.os.path.isfile')
-    def test_add_alignment_sample(self, mock_local_file_exists, mock_subprocess):
+    def test_add_alignment_sample(self, mock_local_file_exists):
         url = reverse(update_individual_igv_sample, args=['I000001_na19675'])
         self.check_pm_login(url)
 
@@ -271,28 +262,34 @@ class IgvAPITest(AnvilAuthenticationTestCase):
             'Invalid file extension for "invalid_path.txt" - valid extensions are bam, cram, bigWig, junctions.bed.gz, bed.gz')
 
         mock_local_file_exists.return_value = False
-        mock_subprocess.return_value.wait.return_value = 1
         response = self.client.post(url, content_type='application/json', data=json.dumps({
             'filePath': '/readviz/NA19675_new.cram', 'indexFilePath': None,
         }))
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.reason_phrase, 'Error accessing "/readviz/NA19675_new.cram"')
 
+        new_cram_url = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/NA19675_new.cram?fields=name&prettyPrint=false'
+        responses.add(responses.GET, new_cram_url, status=404)
         response = self.client.post(url, content_type='application/json', data=json.dumps({
             'filePath': 'gs://readviz/NA19675_new.cram', 'indexFilePath': None,
         }))
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.reason_phrase, 'Error accessing "gs://readviz/NA19675_new.cram"')
+        self.assertListEqual([call.request.url for call in responses.calls], [new_cram_url])
+        responses.calls.reset()
 
         mock_local_file_exists.return_value = True
+        new_crai_url = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/NA19675_new.crai?fields=name&prettyPrint=false'
+        responses.add(responses.GET, new_crai_url, status=404)
         response = self.client.post(url, content_type='application/json', data=json.dumps({
             'filePath': '/readviz/NA19675.new.cram', 'indexFilePath': 'gs://readviz/NA19675_new.crai',
         }))
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.reason_phrase, 'Error accessing "gs://readviz/NA19675_new.crai"')
+        self.assertListEqual([call.request.url for call in responses.calls], [new_crai_url])
+        responses.calls.reset()
 
         # Send valid request
-        mock_subprocess.return_value.wait.return_value = 0
         response = self.client.post(url, content_type='application/json', data=json.dumps({
             'filePath': '/readviz/NA19675.new.cram', 'indexFilePath': '/readviz-index/NA19675.cram.crai',
         }))
@@ -305,6 +302,8 @@ class IgvAPITest(AnvilAuthenticationTestCase):
             mock.call('/readviz/NA19675.new.cram'), mock.call('/readviz-index/NA19675.cram.crai'),
         ])
 
+        gcnv_url = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/batch_10.dcr.bed.gz?fields=name&prettyPrint=false'
+        responses.add(responses.GET, gcnv_url, json={})
         response = self.client.post(url, content_type='application/json', data=json.dumps({
             'filePath': 'gs://readviz/batch_10.dcr.bed.gz', 'sampleId': 'NA19675', 'indexFilePath': None,
         }))
@@ -322,12 +321,16 @@ class IgvAPITest(AnvilAuthenticationTestCase):
             set(response_json['individualsByGuid']['I000001_na19675']['igvSampleGuids']),
             {'S000145_na19675', sample_guid}
         )
-        mock_subprocess.assert_called_with('gsutil ls gs://readviz/batch_10.dcr.bed.gz', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, shell=True)  # nosec
+        self.assertListEqual([call.request.url for call in responses.calls], [gcnv_url])
+        responses.calls.reset()
 
+        junctions_url = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/batch_10.junctions.bed.gz?fields=name&prettyPrint=false'
+        responses.add(responses.GET, junctions_url, json={})
         response = self.client.post(url, content_type='application/json', data=json.dumps({
             'filePath': 'gs://readviz/batch_10.junctions.bed.gz', 'sampleId': 'NA19675',
         }))
         self.assertEqual(response.status_code, 200)
+        self.assertListEqual([call.request.url for call in responses.calls], [junctions_url])
         response_json = response.json()
         self.assertEqual(len(response_json['igvSamplesByGuid']), 1)
         junctions_sample_guid = next(iter(response_json['igvSamplesByGuid']))
