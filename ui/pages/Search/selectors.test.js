@@ -82,20 +82,17 @@ test('getSearchGeneBreakdownValues', () => {
 })
 
 test('getDisplayVariants', () => {
-  const otherFamilyGenotypes = { familyGuids: ['F011653_2'], genotypes: { I021474_na19678: { numAlt: 1 } } }
-  const multiFamilyVariant = { ...VARIANT, ...otherFamilyGenotypes }
-  const compHetVariant = { ...VARIANT, variantId: '1-248367300-G-A' }
-  const otherCompHetVariant = { ...VARIANT, variantId: '1-248367400-C-T', ...otherFamilyGenotypes }
-  const familyGenotypes = { familyGuids: VARIANT.familyGuids, genotypes: VARIANT.genotypes }
+  const otherFamilyGuids = ['F011653_2']
+  const multiFamilyVariant = { ...VARIANT, familyGuids: [...VARIANT.familyGuids, ...otherFamilyGuids] }
+  const compHetVariant = { ...multiFamilyVariant, variantId: '1-248367300-G-A' }
+  const otherCompHetVariant = { ...VARIANT, variantId: '1-248367400-C-T', familyGuids: otherFamilyGuids }
   const state = {
     ...STATE,
-    searchedVariantIds: [
-      [VARIANT.variantId, compHetVariant.variantId],
-      [VARIANT.variantId, otherCompHetVariant.variantId],
-      VARIANT.variantId,
-    ],
-    searchedVariantFamilyGenotypes: [
-      [familyGenotypes, familyGenotypes], [otherFamilyGenotypes, otherFamilyGenotypes], null,
+    searchedVariantFamilies: [
+      [[VARIANT.variantId, compHetVariant.variantId], VARIANT.familyGuids],
+      [[VARIANT.variantId, otherCompHetVariant.variantId], otherFamilyGuids],
+      [VARIANT.variantId, VARIANT.familyGuids],
+      [compHetVariant.variantId, null],
     ],
     variantsById: {
       [VARIANT.variantId]: multiFamilyVariant,
@@ -105,12 +102,10 @@ test('getDisplayVariants', () => {
   }
 
   expect(getDisplayVariants(state)).toEqual([
-    [VARIANT, compHetVariant],
-    [multiFamilyVariant, otherCompHetVariant],
-    multiFamilyVariant,
-  ])
-  expect(getDisplayVariants({ ...state, searchedVariantFamilyGenotypes: [] })).toEqual([
-    [multiFamilyVariant, compHetVariant], [multiFamilyVariant, otherCompHetVariant], multiFamilyVariant,
+    [VARIANT, { ...compHetVariant, familyGuids: VARIANT.familyGuids }],
+    [{ ...VARIANT, familyGuids: otherFamilyGuids }, otherCompHetVariant],
+    VARIANT,
+    compHetVariant,
   ])
   expect(getDisplayVariants({ ...state, flattenCompoundHet: { [GENE_ID]: true } })).toEqual(
     [multiFamilyVariant, compHetVariant, otherCompHetVariant],

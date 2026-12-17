@@ -171,8 +171,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         self.assertEqual(response.status_code, 200)
         project_families = searched_project_families or project_families
         expected_response = {
-            'searchedVariantIds': [],
-            'searchedVariantFamilyGenotypes': [],
+            'searchedVariantFamilies': [],
             'variantsById': {},
             'search': {
                 'search': {**search_body, **(response_search or {})},
@@ -182,16 +181,18 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
 
         }
         for variant in results_page or expected_results:
-            if isinstance(variant, list):
-                expected_response['searchedVariantIds'].append([v['variantId'] for v in variant])
-                expected_response['searchedVariantFamilyGenotypes'].append([
-                    {field: v[field] for field in ['familyGuids', 'genotypes'] if field in v} for v in variant
-                ])
-                expected_response['variantsById'].update({v['variantId']: v for v in variant})
-            else:
-                expected_response['searchedVariantIds'].append(variant['variantId'])
-                expected_response['searchedVariantFamilyGenotypes'].append(None)
-                expected_response['variantsById'][variant['variantId']] = variant
+            variants = variant if isinstance(variant, list) else [variant]
+            expected_response['searchedVariantFamilies'].append([
+                [v['variantId'] for v in variant] if isinstance(variant, list) else variant['variantId'],
+                variants[0].get('familyGuids'),
+            ])
+            for v in variants:
+                existing_variant = expected_response['variantsById'].get(v['variantId'])
+                expected_response['variantsById'][v['variantId']] = {
+                    **v,
+                    'familyGuids': sorted({*existing_variant['familyGuids'], *v['familyGuids']}),
+                    'genotypes': {**existing_variant['genotypes'], **v['genotypes']},
+                } if existing_variant else v
         if expected_results:
             expected_response.update({
                 **{key: mock.ANY for key in SEARCH_RESPONSE_KEYS},
@@ -1614,8 +1615,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), {
-            'searchedVariantIds': ['21-3343353-GAGA-G'],
-            'searchedVariantFamilyGenotypes': [None],
+            'searchedVariantFamilies': [['21-3343353-GAGA-G', FAMILY_1_VARIANT['familyGuids']]],
             'variantsById': {'21-3343353-GAGA-G': FAMILY_1_VARIANT},
             'familiesByGuid': {'F000001_1': mock.ANY},
             'projectsByGuid': {'R0001_1kg': mock.ANY},
@@ -2696,11 +2696,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         )
 
         family_3_comp_het_variant = {**VARIANT2, **{k: FAMILY_3_VARIANT[k] for k in ['familyGuids', 'genotypes']}}
-        cached_variants = [[family_3_comp_het_variant, FAMILY_3_VARIANT], [VARIANT3, VARIANT4]]
-        self.set_cache(f'{cache_key_prefix}__xpos', self._format_cached_variants(cached_variants))
-        self._assert_expected_search(cached_variants, search_hash=search_hash, skip_cache_check=True)
-
-        cached_variants.append([VARIANT2, VARIANT4])
+        cached_variants = [[family_3_comp_het_variant, FAMILY_3_VARIANT], [VARIANT3, VARIANT4], [VARIANT2, VARIANT4]]
         self.set_cache(f'{cache_key_prefix}__xpos', self._format_cached_variants(cached_variants))
         self._assert_expected_search(
             cached_variants, search_hash=search_hash, skip_cache_check=True, query_params={'loadFamilyContext': 'true'},
