@@ -78,6 +78,15 @@ class WriteExistingVariantsParquetTest(
         df = self._run_task(DatasetType.SV)
         self.assertEqual(
             list(df.columns),
-            ['key_', 'variant_id', 'xpos', 'xpos_end', 'svType'],
+            [
+                'key_',
+                'variant_id',
+                'xpos',
+                'xpos_end',
+                'svType',
+                'svDetail',
+                'cipos',
+                'ciend',
+            ],
         )
         self.assertEqual(len(df), 0)
