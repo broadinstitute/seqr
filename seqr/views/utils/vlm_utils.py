@@ -115,33 +115,42 @@ def _snake_case_keys(value):
 def _get_detail_families(response_json):
     return [
         result for result_set in _snake_case_keys(response_json)['response']['result_sets']
-        for result in ([result_set] if 'proband' in result_set else result_set['results'])
+        for result in ([result_set] if 'proband' in result_set else result_set.get('results') or [])
     ]
 
 
 def _parse_detail_family(family):
-    persons = {person['individual_id']: person for person in family['pedigree']['persons']}
+    persons = {
+        person['individual_id']: person for person in (family.get('pedigree') or {}).get('persons') or []
+        if person and person.get('individual_id')
+    }
     return {
-        'id': family['id'],
-        'proband': _parse_detail_phenopacket(family['proband'], persons),
-        'relatives': [_parse_detail_phenopacket(relative, persons) for relative in family.get('relatives', [])],
+        'id': family.get('id'),
+        'proband': _parse_detail_phenopacket(family.get('proband') or {}, persons),
+        'relatives': [
+            _parse_detail_phenopacket(relative, persons) for relative in family.get('relatives') or [] if relative
+        ],
     }
 
 
 def _parse_detail_phenopacket(phenopacket, persons):
-    subject = phenopacket['subject']
-    interpretation = phenopacket['interpretations'][0]
-    diagnosis = interpretation['diagnosis']
+    subject = phenopacket.get('subject') or {}
+    interpretation = (phenopacket.get('interpretations') or [{}])[0] or {}
+    diagnosis = interpretation.get('diagnosis') or {}
     return {
-        'id': subject['id'],
+        'id': subject.get('id'),
         'sex': subject.get('sex'),
-        'affectedStatus': persons.get(subject['id'], {}).get('affected_status'),
-        'phenotypes': [feature.get('type', feature) for feature in phenopacket.get('phenotypic_features', [])],
-        'progressStatus': interpretation['progress_status'],
+        'affectedStatus': (persons.get(subject.get('id')) or {}).get('affected_status'),
+        'phenotypes': [
+            feature.get('type') or feature for feature in phenopacket.get('phenotypic_features') or [] if feature
+        ],
+        'progressStatus': interpretation.get('progress_status'),
         'disease': diagnosis.get('disease') or None,
         'variants': [{
-            'interpretationStatus': variant['interpretation_status'],
-            'allelicState': variant['call']['variation_descriptor']['allelic_state'] if 'call' in variant else None,
-        } for variant in diagnosis['genomic_interpretations']],
-        'contactEmail': phenopacket['meta_data'].get('submitted_by'),
+            'interpretationStatus': variant.get('interpretation_status'),
+            'allelicState': (
+                (variant.get('call') or variant.get('variant_interpretation') or {}).get('variation_descriptor') or {}
+            ).get('allelic_state'),
+        } for variant in diagnosis.get('genomic_interpretations') or [] if variant],
+        'contactEmail': (phenopacket.get('meta_data') or {}).get('submitted_by'),
     }

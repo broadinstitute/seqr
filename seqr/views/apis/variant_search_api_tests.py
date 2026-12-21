@@ -250,7 +250,27 @@ VLM_DETAIL_RESPONSE_2 = {
                 'metaData': {'createdBy': 'node2', 'phenopacketSchemaVersion': '2.0'},
             },
         },
+        {
+            'id': '1003',
+            'pedigree': {'persons': [None, {'affected_status': 'AFFECTED'}]},
+            'proband': {
+                'subject': {'id': 'subject_2003'},
+                'phenotypicFeatures': [None, {'id': 'HP:0001250', 'label': 'Seizure'}],
+                'interpretations': [{'diagnosis': {'genomicInterpretations': [None, {
+                    'variantInterpretation': {'variationDescriptor': {
+                        'allelicState': {'id': 'GENO:0000136', 'label': 'homozygous'},
+                    }},
+                }]}}],
+                'metaData': None,
+            },
+            'relatives': [None, {'subject': {'sex': 'MALE'}}],
+        },
+        {'id': '1004'},
     ]},
+}
+EXPECTED_EMPTY_VLM_INDIVIDUAL = {
+    'id': None, 'sex': None, 'affectedStatus': None, 'phenotypes': [], 'progressStatus': None, 'disease': None,
+    'variants': [], 'contactEmail': None,
 }
 EXPECTED_VLM_PROBAND = {
     'id': 'I_0_0',
@@ -555,6 +575,11 @@ class VariantSearchAPITest(object):
                 'disease': None, 'variants': [{'interpretationStatus': 'CAUSATIVE', 'allelicState': None}],
                 'contactEmail': None,
             }, 'relatives': []},
+            {'id': '1003', 'proband': {
+                **EXPECTED_EMPTY_VLM_INDIVIDUAL, 'id': 'subject_2003',
+                'phenotypes': [{'id': 'HP:0001250', 'label': 'Seizure'}],
+                'variants': [{'interpretationStatus': None, 'allelicState': {'id': 'GENO:0000136', 'label': 'homozygous'}}],
+            }, 'relatives': [{**EXPECTED_EMPTY_VLM_INDIVIDUAL, 'sex': 'MALE'}]},
         ]})
 
         responses.replace(responses.GET, node_2_details_url, json={**VLM_DETAIL_RESPONSE, 'response': {'resultSets': [
