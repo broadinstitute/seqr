@@ -8,7 +8,7 @@ import mock
 import os
 from requests import HTTPError
 import responses
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 from seqr.utils.communication_utils import _set_bulk_notification_stream
 from seqr.views.apis.data_manager_api import update_rna_seq, load_phenotype_prioritization_data, validate_callset, loading_vcfs, \
@@ -818,11 +818,11 @@ class DataManagerAPITest(AirtableTest):
 
     @staticmethod
     def _storage_calls():
-        return [call for call in responses.calls if call.request.url.startswith('https://mock-storage.googleapis.com')]
+        return [call for call in responses.calls if urlparse(call.request.url).hostname == 'mock-storage.googleapis.com']
 
     @staticmethod
     def _non_storage_calls():
-        return [call for call in responses.calls if not call.request.url.startswith('https://mock-storage.googleapis.com')]
+        return [call for call in responses.calls if urlparse(call.request.url).hostname != 'mock-storage.googleapis.com']
 
     def _assert_expected_file_open(self, mock_rename, mock_open, expected_file_names):
         file_rename = {call.args[1]: call.args[0] for call in mock_rename.call_args_list}

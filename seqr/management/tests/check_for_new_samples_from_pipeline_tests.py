@@ -4,9 +4,11 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 import json
 import mock
+import os
 import responses
+from urllib.parse import quote_plus, urlparse
 
-from seqr.views.utils.test_utils import AnvilAuthenticationTestCase, AuthenticationTestCase
+from seqr.views.utils.test_utils import AnvilAuthenticationTestCase, AuthenticationTestCase, add_gs_file_download_responses
 from seqr.models import Project, Family, Individual, Dataset, SavedVariant
 
 SEQR_URL = 'https://seqr.broadinstitute.org/'
@@ -164,33 +166,42 @@ LOCAL_RUN_PATHS = [
     '/seqr/seqr-hail-search-data/GRCh38/SNV_INDEL/runs/hail_search_to_clickhouse_migration_WGS_R0877_neptune/_CLICKHOUSE_LOAD_SUCCESS',
 ]
 RUN_PATHS = [
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-13/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-13/_ERRORS_REPORTED',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-13/validation_errors.json',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/validation_errors.json',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/_CLICKHOUSE_LOAD_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/_CLICKHOUSE_LOAD_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2024-08-12/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2024-08-12/_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2024-08-12/_CLICKHOUSE_LOAD_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2025-12-02/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2025-12-02/_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2025-12-02/_CLICKHOUSE_LOAD_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/GCNV/runs/auto__2024-09-14/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/GCNV/runs/auto__2024-09-14/_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/GCNV/runs/auto__2024-09-14/_CLICKHOUSE_LOAD_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/GCNV/runs/auto__2024-09-14/README.txt',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/validation_errors.json',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/GCNV/runs/auto__2025-03-14/',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/GCNV/runs/auto__2025-03-14/_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/hail_search_to_clickhouse_migration_WGS_R0877_neptune/_SUCCESS',
-    b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/hail_search_to_clickhouse_migration_WGS_R0877_neptune/_CLICKHOUSE_LOAD_SUCCESS',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-13/',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-13/_ERRORS_REPORTED',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-13/validation_errors.json',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/validation_errors.json',
+    'v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/',
+    'v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/_SUCCESS',
+    'v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/_CLICKHOUSE_LOAD_SUCCESS',
+    'v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/',
+    'v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/_SUCCESS',
+    'v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/_CLICKHOUSE_LOAD_SUCCESS',
+    'v3.1/GRCh38/MITO/runs/auto__2024-08-12/',
+    'v3.1/GRCh38/MITO/runs/auto__2024-08-12/_SUCCESS',
+    'v3.1/GRCh38/MITO/runs/auto__2024-08-12/_CLICKHOUSE_LOAD_SUCCESS',
+    'v3.1/GRCh38/MITO/runs/auto__2025-12-02/',
+    'v3.1/GRCh38/MITO/runs/auto__2025-12-02/_SUCCESS',
+    'v3.1/GRCh38/MITO/runs/auto__2025-12-02/_CLICKHOUSE_LOAD_SUCCESS',
+    'v3.1/GRCh38/GCNV/runs/auto__2024-09-14/',
+    'v3.1/GRCh38/GCNV/runs/auto__2024-09-14/_SUCCESS',
+    'v3.1/GRCh38/GCNV/runs/auto__2024-09-14/_CLICKHOUSE_LOAD_SUCCESS',
+    'v3.1/GRCh38/GCNV/runs/auto__2024-09-14/README.txt',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/validation_errors.json',
+    'v3.1/GRCh38/GCNV/runs/auto__2025-03-14/',
+    'v3.1/GRCh38/GCNV/runs/auto__2025-03-14/_SUCCESS',
+    'v3.1/GRCh38/SNV_INDEL/runs/hail_search_to_clickhouse_migration_WGS_R0877_neptune/_SUCCESS',
+    'v3.1/GRCh38/SNV_INDEL/runs/hail_search_to_clickhouse_migration_WGS_R0877_neptune/_CLICKHOUSE_LOAD_SUCCESS',
+]
+OPENED_RUN_PATHS = [
+    'v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/metadata.json',
+    'v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/metadata.json',
+    'v3.1/GRCh38/MITO/runs/auto__2024-08-12/metadata.json',
+    'v3.1/GRCh38/MITO/runs/auto__2025-12-02/metadata.json',
+    'v3.1/GRCh38/GCNV/runs/auto__2024-09-14/metadata.json',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/validation_errors.json',
+    'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/validation_errors.json',
 ]
 OPENED_RUN_JSON_FILES = [{
     'callsets': ['1kg.vcf.gz', 'new_samples.vcf.gz'],
@@ -341,12 +352,6 @@ OPENED_RUN_JSON_FILES = [{
     'error': 'An unhandled error occurred during VCF ingestion',
 }]
 
-def mock_opened_file(index):
-    m = mock.MagicMock()
-    m.wait.return_value = 0
-    m.stdout = [json.dumps(OPENED_RUN_JSON_FILES[index]).encode()]
-    return m
-
 
 @mock.patch('seqr.utils.file_utils.os.path.isfile', lambda *args: True)
 class CheckNewSamplesTest(object):
@@ -427,7 +432,7 @@ class CheckNewSamplesTest(object):
         single_call = num_runs < 5
         self._assert_expected_loading_file_calls(single_call=single_call)
 
-        logs = self.LIST_FILE_LOGS[:1] + [(f'Loading new samples from {num_runs} run(s)', None)]
+        logs = [(f'Loading new samples from {num_runs} run(s)', None)]
         runs = [
             ('GRCh38/SNV_INDEL', 'auto__2023-08-09'), ('GRCh37/SNV_INDEL', 'manual__2023-11-02'),
             ('GRCh38/MITO', 'auto__2024-08-12'), ('GRCh38/MITO', 'auto__2025-12-02'), ('GRCh38/SV', 'auto__2024-09-14'),
@@ -440,7 +445,6 @@ class CheckNewSamplesTest(object):
             ]}))
         for data_type, version in runs:
             logs.append((f'Loading new samples from {data_type}: {version}', None))
-            logs += self._additional_loading_logs(data_type, version)
             if (run_loading_logs or {}).get(data_type):
                 logs += run_loading_logs[data_type]
             if (error_logs or {}).get(version):
@@ -456,7 +460,11 @@ class CheckNewSamplesTest(object):
         self.mock_redis.return_value.delete.assert_called_with('search_results__*', 'variant_lookup_results__*')
 
         num_calls = self._assert_expected_airtable_calls(bool(run_loading_logs), single_call)
-        self.assertEqual(len(responses.calls), num_calls)
+        self.assertEqual(len(self._airtable_calls()), num_calls)
+
+    @staticmethod
+    def _airtable_calls():
+        return [call for call in responses.calls if urlparse(call.request.url).hostname == 'testairtable']
 
     def _test_success_call(self, anvil_email_calls, next_dataset_id=155, fetched_tracking=True):
         Project.objects.filter(id__in=[1, 3]).update(genome_version=38)
@@ -575,9 +583,6 @@ The following 1 families failed sex check:
         self.assertEqual(collaborator_notification.verb, 'Loaded 1 new WES samples')
         self.assertEqual(collaborator_notification.timestamp.isoformat(), '2025-09-23T00:00:00+00:00')
 
-    def _additional_loading_logs(self, data_type, version):
-        return []
-
     @staticmethod
     def _anvil_email_calls(*args, **kwargs):
         return []
@@ -592,7 +597,7 @@ The following 1 families failed sex check:
 
         self.reset_logs()
         call_command('check_for_new_samples_from_pipeline')
-        self.assert_json_logs(user=None, expected=self.LIST_FILE_LOGS + [('No loaded data available', None)])
+        self.assert_json_logs(user=None, expected=[('No loaded data available', None)])
         self.mock_email.assert_not_called()
         self.mock_send_slack.assert_not_called()
 
@@ -729,7 +734,7 @@ The following 1 families failed sex check:
             last_modified_date__isnull=False).values_list('last_modified_date', flat=True).order_by('-last_modified_date')[0]
 
         call_command('check_for_new_samples_from_pipeline')
-        self.assert_json_logs(user=None, expected=self.LIST_FILE_LOGS[:1] + [('Data already loaded for all 2 runs', None)])
+        self.assert_json_logs(user=None, expected=[('Data already loaded for all 2 runs', None)])
         self.mock_email.assert_not_called()
         self.mock_send_slack.assert_not_called()
         self.assertFalse(Dataset.objects.filter(last_modified_date__gt=dataset_last_modified).exists())
@@ -757,7 +762,6 @@ class LocalCheckNewSamplesTest(AuthenticationTestCase, CheckNewSamplesTest):
     PROJECT_EMAIL_TEXT = TEXT_EMAIL_TEMPLATE.format(1, 'WES', 'Non-Analyst Project')
     PROJECT_EMAIL_HTML = HTML_EMAIL_TEMAPLTE.format(1, 'WES', EXTERNAL_PROJECT_GUID, 'Non-Analyst Project')
 
-    LIST_FILE_LOGS = []
     AIRTABLE_LOGS = []
     VALIDATION_LOGS = []
     ADDITIONAL_SLACK_CALLS = [
@@ -821,6 +825,7 @@ class LocalCheckNewSamplesTest(AuthenticationTestCase, CheckNewSamplesTest):
         return 0
 
 
+@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
 class AirtableCheckNewSamplesTest(AnvilAuthenticationTestCase, CheckNewSamplesTest):
     fixtures = ['users', '1kg_project', 'clickhouse_discovery_variants']
 
@@ -833,10 +838,11 @@ class AirtableCheckNewSamplesTest(AnvilAuthenticationTestCase, CheckNewSamplesTe
     PROJECT_EMAIL_TEXT = ANVIL_TEXT_EMAIL
     PROJECT_EMAIL_HTML = ANVIL_HTML_EMAIL
 
-    LIST_FILE_LOGS = [
-        ('==> gsutil ls gs://seqr-hail-search-data/v3.1/*/*/runs/*/*', None),
-        ('One or more URLs matched no objects', None),
-    ]
+    STORAGE_URL = 'https://mock-storage.googleapis.com'
+    LIST_URL = f'{STORAGE_URL}/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&prefix=v3.1%2F&prettyPrint=false'
+    LIST_MITO_URL = f'{STORAGE_URL}/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&prefix=v3.1%2FGRCh37%2FMITO%2Fruns%2F&prettyPrint=false'
+    UPLOAD_URL = f'{STORAGE_URL}/upload/storage/v1/b/seqr-hail-search-data/o?uploadType=multipart'
+
     AIRTABLE_LOGS = [
         ('Fetching Samples records 0-2 from airtable', None),
         ('Fetched 7 Samples records from airtable', None),
@@ -850,14 +856,8 @@ class AirtableCheckNewSamplesTest(AnvilAuthenticationTestCase, CheckNewSamplesTe
         ('Fetching AnVIL Seqr Loading Requests Tracking records 0-2 from airtable', None),
     ]
     VALIDATION_LOGS = [
-        '==> gsutil ls gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/validation_errors.json',
-        '==> gsutil cat gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/validation_errors.json',
         'Fetching AnVIL Seqr Loading Requests Tracking records 0-2 from airtable',
         'Fetched 1 AnVIL Seqr Loading Requests Tracking records from airtable',
-        '==> gsutil mv /mock/tmp/* gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/',
-        '==> gsutil ls gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/validation_errors.json',
-        '==> gsutil cat gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/validation_errors.json',
-        '==> gsutil mv /mock/tmp/* gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/',
     ]
     ADDITIONAL_SLACK_CALLS = [
         mock.call(
@@ -887,17 +887,32 @@ The following users have been notified: test_user_manager@test.com""")
     SKIPPED_PDO_MESSAGE = '\n\nSkipped samples in this project have been moved to PDO-1234_sr'
 
     def setUp(self):
-        patcher = mock.patch('seqr.utils.file_utils.subprocess.Popen')
-        self.mock_subprocess = patcher.start()
+        patcher = mock.patch('seqr.utils.google_storage_utils.os')
+        patcher.start()
         self.addCleanup(patcher.stop)
-        self.mock_ls_process = mock.MagicMock()
-        self.mock_ls_process.communicate.return_value = b'\n'.join(RUN_PATHS), b''
-        self.mock_mv_process = mock.MagicMock()
-        self.mock_mv_process.wait.return_value = 0
+        patcher = mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.run_paths = []
         self.set_up()
         super().setUp()
 
+    @classmethod
+    def _run_file_urls(cls, path):
+        quoted_path = quote_plus(path)
+        return [
+            f'{cls.STORAGE_URL}/storage/v1/b/seqr-hail-search-data/o/{quoted_path}?fields=name&prettyPrint=false',
+            f'{cls.STORAGE_URL}/download/storage/v1/b/seqr-hail-search-data/o/{quoted_path}?alt=media',
+        ]
+
     def _add_responses(self):
+        for path in OPENED_RUN_PATHS:
+            exists_url, _ = self._run_file_urls(path)
+            responses.add(responses.GET, exists_url, json={})
+        add_gs_file_download_responses('seqr-hail-search-data', {
+            path: json.dumps(file_json) for path, file_json in zip(OPENED_RUN_PATHS, OPENED_RUN_JSON_FILES)
+        })
+        responses.add(responses.POST, self.UPLOAD_URL, json={})
         responses.add(
             responses.GET,
             self.airtable_loading_tracking_url + self.AIRTABLE_LOADING_QUERY_TEMPLATE.format('R0002_empty'),
@@ -933,65 +948,53 @@ The following users have been notified: test_user_manager@test.com""")
         self._add_responses()
         super().test_command(*args, **kwargs)
 
+    def _set_run_paths(self, run_paths):
+        self.run_paths = run_paths
+        responses.upsert(responses.GET, self.LIST_URL, json={'items': [{'name': path} for path in run_paths]})
+
     def _set_empty_loading_files(self):
-        self.mock_subprocess.return_value.communicate.return_value = b'', b'One or more URLs matched no objects'
+        responses.add(responses.GET, self.LIST_MITO_URL, json={})
+        self._set_run_paths([])
 
     def _assert_has_expected_empty_list_file_calls(self):
-        self.mock_subprocess.assert_called_with(
-            'gsutil ls gs://seqr-hail-search-data/v3.1/GRCh37/MITO/runs/*/*', stdout=-1, stderr=-1, shell=True # nosec
-        )
+        self.assertListEqual([call.request.url for call in responses.calls], [self.LIST_MITO_URL])
 
     def _set_reloading_loading_files(self):
-        self.mock_ls_process.communicate.return_value = b'\n'.join(RUN_PATHS[6:8] + RUN_PATHS[18:20]), b''
-        self.mock_subprocess.side_effect = [self.mock_ls_process]
+        self._set_run_paths(RUN_PATHS[6:8] + RUN_PATHS[18:20])
 
     def _set_loading_files(self):
+        if not self.run_paths:
+            self._set_run_paths(RUN_PATHS)
         responses.calls.reset()
-        self.mock_subprocess.reset_mock()
-        subprocesses = [self.mock_ls_process]
-        for i in range(len(OPENED_RUN_JSON_FILES) - 1):
-            subprocesses += [self.mock_mv_process, mock_opened_file(i)]
-        subprocesses += [self.mock_mv_process, self.mock_mv_process,  mock_opened_file(-1), self.mock_mv_process]
-        self.mock_subprocess.side_effect = subprocesses
 
     def _assert_expected_loading_file_calls(self, single_call):
-        calls = [
-            ('gsutil ls gs://seqr-hail-search-data/v3.1/*/*/runs/*/*', -1),
-            ('gsutil ls gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/metadata.json', -2),
-            ('gsutil cat gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/auto__2023-08-09/metadata.json', -2),
+        expected_urls = [self.LIST_URL]
+        for path in OPENED_RUN_PATHS[:1 if single_call else None]:
+            exists_url, download_url = self._run_file_urls(path)
+            expected_urls += [exists_url, download_url, download_url]
+            if path.endswith('validation_errors.json'):
+                expected_urls.append(self.UPLOAD_URL)
+        storage_requests = [
+            call.request for call in responses.calls if urlparse(call.request.url).hostname == 'mock-storage.googleapis.com'
         ]
-        if not single_call:
-            calls += [
-                ('gsutil ls gs://seqr-hail-search-data/v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/metadata.json', -2),
-                ('gsutil cat gs://seqr-hail-search-data/v3.1/GRCh37/SNV_INDEL/runs/manual__2023-11-02/metadata.json', -2),
-                ('gsutil ls gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2024-08-12/metadata.json', -2),
-                ('gsutil cat gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2024-08-12/metadata.json', -2),
-                ('gsutil ls gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2025-12-02/metadata.json', -2),
-                ('gsutil cat gs://seqr-hail-search-data/v3.1/GRCh38/MITO/runs/auto__2025-12-02/metadata.json', -2),
-                ('gsutil ls gs://seqr-hail-search-data/v3.1/GRCh38/GCNV/runs/auto__2024-09-14/metadata.json', -2),
-                ('gsutil cat gs://seqr-hail-search-data/v3.1/GRCh38/GCNV/runs/auto__2024-09-14/metadata.json', -2),
-                ('gsutil ls gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/validation_errors.json', -2),
-                ('gsutil cat gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/validation_errors.json', -2),
-                ('gsutil mv /mock/tmp/* gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/', -2),
-                ('gsutil ls gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/validation_errors.json', -2),
-                ('gsutil cat gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/validation_errors.json', -2),
-                ('gsutil mv /mock/tmp/* gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/', -2),
-            ]
-        self.mock_subprocess.assert_has_calls(
-            [mock.call(command, stdout=-1, stderr=stderr, shell=True) for (command, stderr) in calls] # nosec
+        self.assertListEqual([request.url for request in storage_requests], expected_urls)
+        self.assertListEqual(
+            [json.loads(request.body.decode().split('\r\n')[3])['name'] for request in storage_requests if request.method == 'POST'],
+            [] if single_call else [
+                'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/_ERRORS_REPORTED',
+                'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/_ERRORS_REPORTED',
+            ],
         )
 
-    def _additional_loading_logs(self, data_type, version):
-        return [(f'==> gsutil ls gs://seqr-hail-search-data/v3.1/{data_type.replace("SV", "GCNV")}/runs/{version}/metadata.json', None),
-                (f'==> gsutil cat gs://seqr-hail-search-data/v3.1/{data_type.replace("SV", "GCNV")}/runs/{version}/metadata.json', None)]
-
     def _assert_expected_airtable_calls(self, has_success_run, single_call):
+        airtable_calls = self._airtable_calls()
+
         # Test request tracking updates for validation errors
         if single_call:
             fields = {'Status': 'Available in Seqr'}
         else:
             fields = {'Status': 'Loading request canceled', 'Notes': 'Callset validation failed'}
-        update_loading_tracking_request = responses.calls[-1].request
+        update_loading_tracking_request = airtable_calls[-1].request
         self.assertEqual(update_loading_tracking_request.url, self.airtable_loading_tracking_url)
         self.assertEqual(update_loading_tracking_request.method, 'PATCH')
         self.assertDictEqual(json.loads(update_loading_tracking_request.body), {'records': [
@@ -1002,14 +1005,14 @@ The following users have been notified: test_user_manager@test.com""")
             return 8 if single_call else 2
 
         # Test airtable PDO updates
-        update_pdos_request = responses.calls[1].request
+        update_pdos_request = airtable_calls[1].request
         self.assertEqual(update_pdos_request.url, self.airtable_pdo_url)
         self.assertEqual(update_pdos_request.method, 'PATCH')
         self.assertDictEqual(json.loads(update_pdos_request.body), {'records': [
             {'id': 'rec0RWBVfDVbtlBSL', 'fields': {'PDOStatus': 'Available in seqr'}},
             {'id': 'recW24C2CJW5lT64K', 'fields': {'PDOStatus': 'Available in seqr'}},
         ]})
-        create_pdos_request = responses.calls[3].request
+        create_pdos_request = airtable_calls[3].request
         self.assertEqual(create_pdos_request.url, self.airtable_pdo_url)
         self.assertEqual(create_pdos_request.method, 'POST')
         self.assertDictEqual(json.loads(create_pdos_request.body), {'records': [{'fields': {
@@ -1018,14 +1021,14 @@ The following users have been notified: test_user_manager@test.com""")
             'PDOStatus': 'PM team (Relatedness checks)',
             'PDOName': 'RGP_WGS_12',
         }}]})
-        update_samples_request = responses.calls[4].request
+        update_samples_request = airtable_calls[4].request
         self.assertEqual(update_samples_request.url, self.airtable_samples_url)
         self.assertEqual(update_samples_request.method, 'PATCH')
         self.assertDictEqual(json.loads(update_samples_request.body), {'records': [
             {'id': 'rec2B6OGmQpAkQW3s', 'fields': {'PDOID': ['rec0ABC123']}},
             {'id': 'rec2Nkg10N1KssPc3', 'fields': {'PDOID': ['rec0ABC123']}},
         ]})
-        update_samples_request_2 = responses.calls[5].request
+        update_samples_request_2 = airtable_calls[5].request
         self.assertEqual(update_samples_request_2.url, self.airtable_samples_url)
         self.assertEqual(update_samples_request_2.method, 'PATCH')
         self.assertDictEqual(json.loads(update_samples_request_2.body), {'records': [

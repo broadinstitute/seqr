@@ -12,7 +12,7 @@ import logging
 import mock
 import re
 import responses
-from urllib.parse import quote_plus, urlparse
+from urllib.parse import quote_plus, unquote, urlparse
 
 from seqr.models import Project, CAN_VIEW, CAN_EDIT
 
@@ -666,6 +666,19 @@ class AirtableTest(object):
         query_params = call.url.split('?')[1].split('&')
         param_str = f'{param}='
         return [p.replace(param_str, '') for p in query_params if p.startswith(param_str)]
+
+
+def add_gs_file_download_responses(bucket, gs_files):
+    def _download(request):
+        file_path = unquote(urlparse(request.url).path.split('/o/', 1)[1])
+        start, end = re.match(r'bytes=(\d+)-(\d*)', request.headers.get('Range', 'bytes=0-')).groups()
+        data = gs_files[file_path].encode()[int(start):int(end) + 1 if end else None]
+        return (206, {}, data) if data else (416, {}, '')
+
+    responses.add_callback(
+        responses.GET, re.compile(rf'https://mock-storage\.googleapis\.com/download/storage/v1/b/{bucket}/o/'),
+        callback=_download,
+    )
 
 
 USER_FIELDS = {

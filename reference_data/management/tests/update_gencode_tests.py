@@ -1,6 +1,8 @@
 import mock
 import responses
 import gzip
+import json
+import os
 
 from django.core.management import call_command
 
@@ -65,10 +67,6 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
         patcher = mock.patch('seqr.views.utils.export_utils.TemporaryDirectory')
         self.mock_temp_dir = patcher.start()
         self.mock_temp_dir.return_value.__enter__.return_value = self.tmp_dir
-        self.addCleanup(patcher.stop)
-        patcher = mock.patch('seqr.utils.file_utils.subprocess.Popen')
-        self.mock_subprocess = patcher.start()
-        self.mock_subprocess.return_value.wait.return_value = 0
         self.addCleanup(patcher.stop)
 
         self.gzipped_gtf_data = gzip.compress(''.join(GTF_DATA).encode())
@@ -157,7 +155,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             ('Loaded 2 RefseqTranscript records', None),
             ('Skipped 2 records with unrecognized or duplicated transcripts', None),
         ])
-        self.mock_subprocess.assert_not_called()
+        self.assertNotIn(responses.POST, [call.request.method for call in responses.calls])
 
         self._has_expected_new_genes()
         gene_info = GeneInfo.objects.get(gene_id='ENSG00000235249')
@@ -183,8 +181,14 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             (f'Parsing file {self.tmp_dir}/gencode.v{version}.annotation.gtf.gz', None),
         ]
 
+    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
+    @mock.patch('seqr.utils.google_storage_utils.os')
     @responses.activate
-    def test_update_gencode_latest_command(self):
+    def test_update_gencode_latest_command(self, mock_os):
+        upload_url = 'https://mock-storage.googleapis.com/upload/storage/v1/b/seqr-reference-data/o?uploadType=multipart'
+        responses.add(responses.POST, upload_url, json={})
+
         # Test only update the latest version
         dv = DataVersions.objects.get(data_model_name='GeneInfo')
         dv.version = '31'
@@ -194,7 +198,6 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
         self.assert_json_logs(user=None, expected=self._gencode_download_logs(39) + [
             ('Updated 1 previously loaded GeneInfo records', None),
             ('Created 1 GeneInfo records', None),
-            (f'==> gsutil mv {self.tmp_dir}/* gs://seqr-reference-data/gencode/', None),
             ('Dropped 1 existing TranscriptInfo records', None),
             ('Created 2 TranscriptInfo records', None),
             ('Updating RefseqTranscript', None),
@@ -221,9 +224,12 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             RefseqTranscript.objects.get(transcript__transcript_id='ENST00000258436').refseq_id, 'NR_026874.2',
         )
 
-        self.mock_subprocess.assert_called_with(
-            f'gsutil mv {self.tmp_dir}/* gs://seqr-reference-data/gencode/', stdout=-1, stderr=-2, shell=True,  # nosec
+        upload_requests = [call.request for call in responses.calls if call.request.url == upload_url]
+        self.assertEqual(len(upload_requests), 1)
+        self.assertEqual(
+            json.loads(upload_requests[0].body.decode().split('\r\n')[3])['name'], 'gencode/gene_symbol_changes__39.csv',
         )
+        mock_os.remove.assert_called_with(f'{self.tmp_dir}/gene_symbol_changes__39.csv')
         self.mock_open.assert_called_with(f'{self.tmp_dir}/gene_symbol_changes__39.csv', 'w')
         self.assertEqual(
             self.mock_open.return_value.__enter__.return_value.write.call_args.args[0],
