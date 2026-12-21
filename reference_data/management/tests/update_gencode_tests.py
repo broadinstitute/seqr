@@ -1,13 +1,13 @@
 import mock
 import responses
 import gzip
-import json
 import os
 
 from django.core.management import call_command
 
 from reference_data.management.tests.test_utils import ReferenceDataCommandTestCase
 from reference_data.models import GeneInfo, TranscriptInfo, RefseqTranscript, DataVersions
+from seqr.views.utils.test_utils import get_gs_upload_name, STORAGE_EMULATOR_ENV
 
 BAD_FIELDS_GTF_DATA = [
     'gene	11869	14412	.	+	.	gene_id "ENSG00000223972.4";\n',
@@ -181,7 +181,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
             (f'Parsing file {self.tmp_dir}/gencode.v{version}.annotation.gtf.gz', None),
         ]
 
-    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
     @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
     @mock.patch('seqr.utils.google_storage_utils.os')
     @responses.activate
@@ -227,7 +227,7 @@ class UpdateGencodeTest(ReferenceDataCommandTestCase):
         upload_requests = [call.request for call in responses.calls if call.request.url == upload_url]
         self.assertEqual(len(upload_requests), 1)
         self.assertEqual(
-            json.loads(upload_requests[0].body.decode().split('\r\n')[3])['name'], 'gencode/gene_symbol_changes__39.csv',
+            get_gs_upload_name(upload_requests[0]), 'gencode/gene_symbol_changes__39.csv',
         )
         mock_os.remove.assert_called_with(f'{self.tmp_dir}/gene_symbol_changes__39.csv')
         self.mock_open.assert_called_with(f'{self.tmp_dir}/gene_symbol_changes__39.csv', 'w')

@@ -8,7 +8,7 @@ from django.core.management.base import CommandError
 from urllib.parse import quote_plus
 
 from seqr.models import Individual
-from seqr.views.utils.test_utils import add_gs_file_download_responses
+from seqr.views.utils.test_utils import add_gs_file_download_responses, STORAGE_EMULATOR_ENV
 
 METADATA_PATH = 'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-02-24/metadata.json'
 LIST_URL = f'https://mock-storage.googleapis.com/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&matchGlob={quote_plus(METADATA_PATH)}&prettyPrint=false'
@@ -91,7 +91,7 @@ class UpdateIndividualsSampleQC(TestCase):
         self.addCleanup(patcher.stop)
         super().setUp()
 
-    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
     @responses.activate
     def test_command(self):
         # Test invalid dataset type

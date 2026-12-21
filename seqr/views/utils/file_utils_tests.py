@@ -11,7 +11,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls.base import reverse
 
 from seqr.views.utils.file_utils import save_temp_file, parse_file, load_uploaded_file, get_temp_file_path
-from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase
+from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, STORAGE_EMULATOR_ENV
 
 TSV_DATA = b'Family ID	Individual ID	Notes\n\
 "1"	"NA19675"	"An affected individual, additional metadata"\n\
@@ -144,7 +144,7 @@ class LocalFileUtilsTest(AuthenticationTestCase, FileUtilsTest):
 class AnvilFileUtilsTest(AnvilAuthenticationTestCase, FileUtilsTest):
     fixtures = ['users']
 
-    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
     @mock.patch('seqr.utils.google_storage_utils.os')
     @mock.patch('seqr.utils.file_utils.gzip')
     @responses.activate

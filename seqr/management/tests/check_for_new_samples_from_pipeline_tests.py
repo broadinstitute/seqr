@@ -8,7 +8,8 @@ import os
 import responses
 from urllib.parse import quote_plus, urlparse
 
-from seqr.views.utils.test_utils import AnvilAuthenticationTestCase, AuthenticationTestCase, add_gs_file_download_responses
+from seqr.views.utils.test_utils import AnvilAuthenticationTestCase, AuthenticationTestCase, add_gs_file_download_responses, \
+    get_gs_upload_name, STORAGE_EMULATOR_ENV
 from seqr.models import Project, Family, Individual, Dataset, SavedVariant
 
 SEQR_URL = 'https://seqr.broadinstitute.org/'
@@ -825,7 +826,7 @@ class LocalCheckNewSamplesTest(AuthenticationTestCase, CheckNewSamplesTest):
         return 0
 
 
-@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+@mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
 class AirtableCheckNewSamplesTest(AnvilAuthenticationTestCase, CheckNewSamplesTest):
     fixtures = ['users', '1kg_project', 'clickhouse_discovery_variants']
 
@@ -979,7 +980,7 @@ The following users have been notified: test_user_manager@test.com""")
         ]
         self.assertListEqual([request.url for request in storage_requests], expected_urls)
         self.assertListEqual(
-            [json.loads(request.body.decode().split('\r\n')[3])['name'] for request in storage_requests if request.method == 'POST'],
+            [get_gs_upload_name(request) for request in storage_requests if request.method == 'POST'],
             [] if single_call else [
                 'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-14/_ERRORS_REPORTED',
                 'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-01-24/_ERRORS_REPORTED',

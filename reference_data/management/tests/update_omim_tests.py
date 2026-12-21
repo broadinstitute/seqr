@@ -9,6 +9,7 @@ from django.core.management.base import CommandError
 
 from reference_data.management.tests.test_utils import ReferenceDataCommandTestCase
 from reference_data.models import Omim, GeneInfo
+from seqr.views.utils.test_utils import get_gs_upload_name, STORAGE_EMULATOR_ENV
 
 OMIM_DATA = [
     '# Copyright (c) 1966-2020 Johns Hopkins University. Use of this file adheres to the terms specified at https://omim.org/help/agreement.\n',
@@ -81,7 +82,7 @@ class UpdateOmimTest(ReferenceDataCommandTestCase):
         )
         super()._run_command(*args, **kwargs)
 
-    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
     @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
     @mock.patch('seqr.views.utils.export_utils.open')
     @mock.patch('seqr.views.utils.export_utils.TemporaryDirectory')
@@ -93,7 +94,7 @@ class UpdateOmimTest(ReferenceDataCommandTestCase):
 
         self.assertEqual(self.mock_upload.call_count, 1)
         self.assertEqual(
-            json.loads(self.mock_upload.calls[0].request.body.decode().split('\r\n')[3])['name'],
+            get_gs_upload_name(self.mock_upload.calls[0].request),
             'omim/parsed_omim_records__latest.txt',
         )
         mock_os.remove.assert_called_with('/mock/tmp/parsed_omim_records__latest.txt')

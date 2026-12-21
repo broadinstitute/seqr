@@ -4,13 +4,14 @@ import responses
 from django.core.management import call_command
 from django.test import TestCase
 from seqr.models import IgvSample
+from seqr.views.utils.test_utils import STORAGE_EMULATOR_ENV
 from settings import SEQR_SLACK_DATA_ALERTS_NOTIFICATION_CHANNEL
 
 MISSING_FILE_URL = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/NA20870.cram?fields=name&prettyPrint=false'
 EXISTING_FILE_URL = 'https://mock-storage.googleapis.com/storage/v1/b/datasets-gcnv/o/NA20870.bed.gz?fields=name&prettyPrint=false'
 
 
-@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+@mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
 @mock.patch('seqr.utils.communication_utils.safe_post_to_slack')
 @mock.patch('seqr.management.commands.check_bam_cram_paths.logger')
 class CheckBamCramPathsTest(TestCase):

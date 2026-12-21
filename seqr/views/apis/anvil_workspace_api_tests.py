@@ -13,7 +13,7 @@ from seqr.views.apis.anvil_workspace_api import anvil_workspace_page, create_pro
     validate_anvil_vcf, grant_workspace_access, add_workspace_data, get_anvil_vcf_list, get_anvil_igv_options
 from seqr.views.utils.test_utils import AnvilAuthenticationTestCase, AuthenticationTestCase, AirtableTest, \
     TEST_WORKSPACE_NAMESPACE, TEST_WORKSPACE_NAME, TEST_WORKSPACE_NAME1, TEST_NO_PROJECT_WORKSPACE_NAME, TEST_NO_PROJECT_WORKSPACE_NAME2, \
-    get_ws_al_side_effect
+    get_ws_al_side_effect, get_gs_upload_name, STORAGE_EMULATOR_ENV
 from seqr.views.utils.terra_api_utils import remove_token, TerraAPIException, TerraRefreshTokenFailedException
 from settings import SEQR_SLACK_ANVIL_DATA_LOADING_CHANNEL, SEQR_SLACK_LOADING_NOTIFICATION_CHANNEL
 
@@ -170,7 +170,7 @@ TEMP_FILE_UPLOAD_URL = 'https://mock-storage.googleapis.com/upload/storage/v1/b/
 
 
 @mock.patch('seqr.views.utils.permissions_utils.logger')
-@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+@mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
 class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
     fixtures = ['users', 'social_auth', '1kg_project']
 
@@ -529,7 +529,7 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
 
 @mock.patch('seqr.utils.add_data_utils.LOADING_DATASETS_DIR', 'gs://seqr-loading-temp/v3.1')
 @mock.patch('reference_data.models.GeneInfo.CURRENT_VERSION', '27')
-@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+@mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
 @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
 @mock.patch('seqr.utils.google_storage_utils.os.remove', lambda *args: True)
 class LoadAnvilDataAPITest(AnvilAuthenticationTestCase, AirtableTest):
@@ -909,7 +909,7 @@ Loading pipeline is triggered with:
 
     def _assert_upload_call(self, call, file_name):
         self.assertEqual(call.request.url, TEMP_FILE_UPLOAD_URL)
-        self.assertEqual(json.loads(call.request.body.decode().split('\r\n')[3])['name'], file_name)
+        self.assertEqual(get_gs_upload_name(call.request), file_name)
 
     def _test_mv_file_and_triggering_loading_exception(self, url, workspace, sample_data, genome_version, request_body, num_samples=None, sample_type='WES'):
         # Test saving ID file exception

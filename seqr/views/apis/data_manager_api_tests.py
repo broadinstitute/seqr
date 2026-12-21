@@ -14,7 +14,8 @@ from seqr.utils.communication_utils import _set_bulk_notification_stream
 from seqr.views.apis.data_manager_api import update_rna_seq, load_phenotype_prioritization_data, validate_callset, loading_vcfs, \
     get_loaded_projects, load_data, trigger_delete_family
 from seqr.views.utils.orm_to_json_utils import _get_json_for_models
-from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, AirtableTest
+from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, AirtableTest, \
+    get_gs_upload_name, STORAGE_EMULATOR_ENV
 from seqr.models import Dataset, Individual, RnaSeqOutlier, RnaSeqTpm, RnaSeqSpliceOutlier, RnaSample, Project, PhenotypePrioritization
 from settings import SEQR_SLACK_LOADING_NOTIFICATION_CHANNEL
 
@@ -355,7 +356,7 @@ PIPELINE_RUNNER_URL = f'{PIPELINE_RUNNER_HOST}/loading_pipeline_enqueue'
 
 @mock.patch('seqr.views.apis.data_manager_api.LOADING_DATASETS_DIR', '/local_datasets')
 @mock.patch('seqr.views.utils.permissions_utils.PM_USER_GROUP', 'project-managers')
-@mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+@mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
 class DataManagerAPITest(AirtableTest):
 
     PROJECTS = [PROJECT_GUID, NON_ANALYST_PROJECT_GUID]
@@ -814,7 +815,7 @@ class DataManagerAPITest(AirtableTest):
 
     def _assert_upload_call(self, call, file_name, upload_url=TEMP_FILE_UPLOAD_URL):
         self.assertEqual(call.request.url, upload_url)
-        self.assertEqual(json.loads(call.request.body.decode().split('\r\n')[3])['name'], file_name)
+        self.assertEqual(get_gs_upload_name(call.request), file_name)
 
     @staticmethod
     def _storage_calls():

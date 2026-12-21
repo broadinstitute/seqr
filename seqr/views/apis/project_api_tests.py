@@ -20,7 +20,7 @@ from seqr.views.apis.data_manager_api_tests import RNA_OUTLIER_SAMPLE_DATA, RNA_
     RNA_TPM_MUSCLE_SAMPLE_GUID, RNA_SPLICE_SAMPLE_DATA, RNA_SPLICE_SAMPLE_GUID, PLACEHOLDER_GUID, \
     RNA_SPLICE_OUTLIER_REQUIRED_COLUMNS,RNA_OUTLIER_REQUIRED_COLUMNS, RNA_TPM_REQUIRED_COLUMNS
 from seqr.views.utils.terra_api_utils import TerraAPIException, TerraRefreshTokenFailedException
-from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, \
+from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, get_gs_upload_name, STORAGE_EMULATOR_ENV, \
     PROJECT_FIELDS, LOCUS_LIST_FIELDS, PA_LOCUS_LIST_FIELDS, NO_INTERNAL_CASE_REVIEW_INDIVIDUAL_FIELDS, \
     DATASET_FIELDS, SUMMARY_FAMILY_FIELDS, INTERNAL_INDIVIDUAL_FIELDS, INDIVIDUAL_FIELDS, TAG_TYPE_FIELDS, \
     FAMILY_NOTE_FIELDS, MATCHMAKER_SUBMISSION_FIELDS, ANALYSIS_GROUP_FIELDS, \
@@ -775,7 +775,7 @@ class ProjectAPITest(object):
     def test_update_project_rna_splice_outlier(self):
         self._test_update_project_rna('S', **RNA_DATA_TYPE_PARAMS['S'], tissue='F', sequencing_type='W', allow_missing_gene=True)
 
-    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
     @mock.patch('google.cloud.storage.blob.os.remove', lambda *args: True)
     @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
     @mock.patch('seqr.utils.communication_utils.BASE_URL', 'https://test-seqr.org/')
@@ -881,8 +881,7 @@ class ProjectAPITest(object):
                 'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-scratch-temp/o/new_samples.csv.gz?alt=media',
             )
             for i, guid in enumerate(guid_map.values()):
-                mv_json = json.loads(responses.calls[i+1].request.body.decode().split('\r\n')[3])
-                self.assertEqual(mv_json['name'], f'{file_path}/{guid}.json.gz')
+                self.assertEqual(get_gs_upload_name(responses.calls[i+1].request), f'{file_path}/{guid}.json.gz')
         else:
             self.assertEqual(len(responses.calls), 0)
         self.assert_json_logs(self.manager_user, [
@@ -993,7 +992,7 @@ class ProjectAPITest(object):
             'counts', 'rare_disease_samples_with_this_junction', 'rare_disease_samples_total',
         )))
 
-    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
     @mock.patch('seqr.views.utils.permissions_utils.PM_USER_GROUP')
     @mock.patch('seqr.utils.file_utils.open')
     @mock.patch('seqr.utils.file_utils.gzip.open')

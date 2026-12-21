@@ -668,6 +668,15 @@ class AirtableTest(object):
         return [p.replace(param_str, '') for p in query_params if p.startswith(param_str)]
 
 
+STORAGE_EMULATOR_ENV = {
+    'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true',
+}
+
+
+def get_gs_upload_name(request):
+    return json.loads(request.body.decode().split('\r\n')[3])['name']
+
+
 def add_gs_file_download_responses(bucket, gs_files):
     def _download(request):
         file_path = unquote(urlparse(request.url).path.split('/o/', 1)[1])

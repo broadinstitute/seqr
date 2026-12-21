@@ -7,7 +7,8 @@ from settings import AIRTABLE_URL
 
 from seqr.models import Project, RnaSample
 from seqr.views.apis.report_api import seqr_stats, sample_stats_download, anvil_export, gregor_export, family_metadata, variant_metadata
-from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, AirtableTest
+from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, AirtableTest, \
+    get_gs_upload_name, STORAGE_EMULATOR_ENV
 
 
 PROJECT_GUID = 'R0001_1kg'
@@ -810,7 +811,7 @@ class ReportAPITest(AirtableTest):
         self.assertEqual(response.json()['errors'],
                          ['Discovery variant(s) 1-248367227-TC-T, MT-14783-T-C in family fam14 have no associated gene'])
 
-    @mock.patch.dict('os.environ', {'STORAGE_EMULATOR_HOST': 'https://mock-storage.googleapis.com', 'DISABLE_GCS_PYTHON_CLIENT_OTEL_BUCKET_METADATA': 'true'})
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
     @mock.patch('seqr.utils.google_storage_utils.os.remove', lambda *args: True)
     @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
     @mock.patch('seqr.views.apis.report_api.GREGOR_DATA_MODEL_URL', MOCK_DATA_MODEL_URL)
@@ -1252,7 +1253,7 @@ class ReportAPITest(AirtableTest):
             'https://mock-storage.googleapis.com/storage/v1/b/anvil-upload/o?maxResults=1&projection=noAcl&prefix=delivery%2F&prettyPrint=false',
         )
         self.assertListEqual([
-            json.loads(call.request.body.decode().split('\r\n')[3])['name']
+            get_gs_upload_name(call.request)
             for call in responses.calls[additional_call_count+1:]
         ], [f'delivery/{file}.tsv' for file in expected_files])
 
