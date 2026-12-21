@@ -1,20 +1,21 @@
 import React from 'react'
 import { connect } from 'react-redux'
 import PropTypes from 'prop-types'
-import { Grid, Header, Icon, Label, Popup, Table } from 'semantic-ui-react'
+import { Button, Grid, Header, Icon, Label, Popup, Table } from 'semantic-ui-react'
 
 import { closeModal } from 'redux/utils/modalReducer'
 import { RECEIVE_DATA } from 'redux/utils/reducerUtils'
 import { navigateSavedHashedSearch } from 'redux/rootReducer'
 import { getVlmEnabled } from 'redux/selectors'
 import { QueryParamsEditor } from 'shared/components/QueryParamEditor'
-import { VerticalSpacer } from 'shared/components/Spacers'
+import { HorizontalSpacer, VerticalSpacer } from 'shared/components/Spacers'
 import StateDataLoader from 'shared/components/StateDataLoader'
 import SendEmailButton from 'shared/components/buttons/SendEmailButton'
 import ConfirmWrapper from 'shared/components/form/ConfirmWrapper'
 import FormWrapper from 'shared/components/form/FormWrapper'
 import { helpLabel, validators } from 'shared/components/form/FormHelpers'
 import { BaseSemanticInput, InlineToggle, AlignedCheckboxGroup } from 'shared/components/form/Inputs'
+import Modal from 'shared/components/modal/Modal'
 import { AwesomeBarFormInput } from 'shared/components/page/AwesomeBar'
 import FamilyReads from 'shared/components/panel/family/FamilyReads'
 import FamilyVariantTags from 'shared/components/panel/variants/FamilyVariantTags'
@@ -35,6 +36,7 @@ import {
   VEP_GROUP_EXTENDED_SPLICE_SITE,
 } from 'shared/utils/constants'
 import { snakecaseToTitlecase } from 'shared/utils/stringUtils'
+import VlmMatchDetails from './components/VlmMatchDetails'
 import { sendVlmContactEmail } from './reducers'
 import { getVlmDefaultContactEmails, getVlmFamiliesByContactEmail, getSearchedVariantsIsLoading } from './selectors'
 
@@ -116,12 +118,43 @@ const INITIAL_GENE_LOOKUP_VALUES = {
   search: { freqs: GENE_SEARCH_FREQUENCIES },
 }
 
-const VlmDisplay = ({ vlmMatches }) => (
+const passThroughResponse = response => response
+
+const VlmDetailsButton = ({ nodeId, query }) => (
+  <Modal
+    trigger={<Button basic compact color="blue" size="mini" content="Details" />}
+    title={`${nodeId} Match Details`}
+    modalName={`vlmDetails-${nodeId}`}
+    size="large"
+  >
+    <StateDataLoader
+      url={`/api/vlm_lookup/${encodeURIComponent(nodeId)}/details`}
+      query={query}
+      parseResponse={passThroughResponse}
+      childComponent={VlmMatchDetails}
+    />
+  </Modal>
+)
+
+VlmDetailsButton.propTypes = {
+  nodeId: PropTypes.string,
+  query: PropTypes.object,
+}
+
+const VlmDisplay = ({ vlmMatches, query }) => (
   <Table basic collapsing definition>
     {Object.entries(vlmMatches || {}).map(
       ([nodeId, nodeResults]) => Object.entries(nodeResults).map(([id, { url, counts }], i) => (
         <Table.Row key={id}>
-          <Table.Cell content={i === 0 ? nodeId : null} />
+          <Table.Cell>
+            {i === 0 && (
+              <span>
+                {nodeId}
+                <HorizontalSpacer width={10} />
+                <VlmDetailsButton nodeId={nodeId} query={query} />
+              </span>
+            )}
+          </Table.Cell>
           <Table.Cell content={`${id} Hom=${counts.Homozygous} Het=${counts.Heterozygous}`}>
             <a target="_blank" href={url} rel="noreferrer"><b>{id}</b></a>
             {counts.Homozygous >= 0 && ` Hom=${counts.Homozygous}`}
@@ -135,6 +168,7 @@ const VlmDisplay = ({ vlmMatches }) => (
 
 VlmDisplay.propTypes = {
   vlmMatches: PropTypes.object,
+  query: PropTypes.object,
 }
 
 const mapContactDispatchToProps = {
@@ -323,8 +357,6 @@ const onQueryParamSubmit = (updateQueryParams, data) => {
   updateQueryParams(data)
   return Promise.resolve()
 }
-
-const passThroughResponse = response => response
 
 const BaseVariantLookupResults = ({ queryParams, receiveData, vlmEnabled }) => ([
   ...(vlmEnabled ? [(

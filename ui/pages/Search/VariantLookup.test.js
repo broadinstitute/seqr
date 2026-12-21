@@ -10,7 +10,7 @@ import { VARIANT } from 'shared/components/panel/fixtures'
 import { mockFetchResponse, flushAll, getLastFetchUrl, getLastFetchBody } from 'shared/utils/testHelpers'
 import VariantLookup from './VariantLookup'
 
-import { STATE } from './fixtures'
+import { STATE, VLM_DETAILS } from './fixtures'
 
 jest.mock('shared/components/panel/variants/Variants', () => {
   const { Grid } = jest.requireActual('semantic-ui-react')
@@ -115,4 +115,78 @@ test('renders the genome version for opted out lookup families', async () => {
   })
 
   expect(wrapper.find('LookupFamilyLayout').map(row => row.find('Label').first().text())).toEqual(['GRCh37', 'GRCh38'])
+})
+
+test('shows VLM match details', async () => {
+  const query = 'genomeVersion=38&variantId=1-10439-C-A'
+  mockFetchResponse({
+    vlmMatches: {
+      'Node 1': {
+        'Test Node': { url: 'https://node1.com/variant_lookup', counts: { Heterozygous: 23, Homozygous: 7 } },
+        'Test SecondaryDB': { url: 'https://node1.com/secondarydb', counts: { Heterozygous: 2, Homozygous: 0 } },
+      },
+      'Node 2': { Node2: { url: 'mailto:vlm@node2.org', counts: { Heterozygous: 0, Homozygous: 1 } } },
+      'Node 3': { Node3: { url: 'https://node3.com', counts: { Heterozygous: 1, Homozygous: 0 } } },
+    },
+  })
+  mockFetchResponse()
+  mockFetchResponse({ vlmDetails: VLM_DETAILS })
+  mockFetchResponse({ error: 'Unable to load VLM match details from Node 2' }, { ok: false })
+  mockFetchResponse({ vlmDetails: [] })
+  const store = configureStore([thunk])({
+    ...STATE,
+    meta: { vlmEnabled: true },
+    modal: {
+      'vlmDetails-Node 1': { open: true }, 'vlmDetails-Node 2': { open: true }, 'vlmDetails-Node 3': { open: true },
+    },
+  })
+
+  const wrapper = mount(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[`/variant_lookup?${query}`]}>
+        <Route path="/variant_lookup/:gene?" component={VariantLookup} />
+      </MemoryRouter>
+    </Provider>,
+  )
+  await flushAll()
+  wrapper.update()
+
+  expect(fetch.mock.calls.map(call => call[0])).toEqual([
+    `/api/vlm_lookup?${query}`, `/api/variant_lookup?${query}`, `/api/vlm_lookup/Node%201/details?${query}`,
+    `/api/vlm_lookup/Node%202/details?${query}`, `/api/vlm_lookup/Node%203/details?${query}`,
+  ])
+  expect(wrapper.find('ModalHeader').map(header => header.text())).toEqual([
+    'Node 1 Match Details', 'Node 2 Match Details', 'Node 3 Match Details',
+  ])
+  const details = wrapper.find('ModalContent').at(0)
+  expect(details.find('TableHeaderCell').map(cell => cell.text())).toEqual([
+    'Case', 'Individual', 'Sex', 'Affected', 'Genotype', 'Variant Status', 'Case Status', 'Disease', 'Phenotypes',
+    'Contact',
+  ])
+  const rows = details.find('TableBody').find('TableRow')
+  expect(rows).toHaveLength(4)
+  const rowText = index => rows.at(index).find('TableCell').map(cell => cell.text())
+  expect(rowText(0)).toEqual([
+    'I_0_0', 'I_0_0 (proband)', 'Female', 'Affected', 'heterozygous', 'Candidate', 'Solved',
+    'mitochondrial disease (MONDO:0044970)',
+    'Morphological central nervous system abnormality (HP:0002011), Arrhythmia (HP:0011675)', 'vlm@node1.org',
+  ])
+  expect(rows.at(0).find('TableCell').at(0).prop('rowSpan')).toBe(2)
+  expect(rowText(1)).toEqual([
+    'I_0_1', 'Male', 'Unaffected', 'heterozygous', 'Unknown Status', 'Unknown Progress', '', '', 'vlm@node1.org',
+  ])
+  expect(details.find('a').at(0).prop('href')).toBe('mailto:vlm@node1.org')
+  expect(rowText(2)).toEqual([
+    '1001', 'subject_2001 (proband)', 'Female', '', '', '', 'Solved', 'Epilepsy', 'Seizure (HP:0001250)', '',
+  ])
+  expect(rowText(3)).toEqual(['1002', 'subject_2002 (proband)', '', '', '', 'Causative', 'Solved', '', '', ''])
+  expect(wrapper.find('ModalContent').at(1).text()).toBe('Unable to load VLM match details from Node 2')
+  expect(wrapper.find('ModalContent').at(2).text()).toBe('No match details returned')
+
+  const detailButtons = wrapper.find('Button').filterWhere(button => button.prop('content') === 'Details')
+  expect(detailButtons).toHaveLength(3)
+  detailButtons.at(0).simulate('click')
+  expect(store.getActions()).toContainEqual(expect.objectContaining({
+    updatesById: { 'vlmDetails-Node 1': { open: true } },
+  }))
 })

@@ -248,3 +248,63 @@ export const STATE = {
     showDetails: true,
   },
 }
+
+const VLM_PROBAND = {
+  id: 'I_0_0',
+  sex: 'FEMALE',
+  affectedStatus: 'AFFECTED',
+  phenotypes: [
+    { id: 'HP:0002011', label: 'Morphological central nervous system abnormality' },
+    { id: 'HP:0011675', label: 'Arrhythmia' },
+  ],
+  progressStatus: 'SOLVED',
+  disease: { id: 'MONDO:0044970', label: 'mitochondrial disease' },
+  variants: [{ interpretationStatus: 'CANDIDATE', allelicState: { id: 'GENO:0000135', label: 'heterozygous' } }],
+  contactEmail: 'vlm@node1.org',
+}
+
+const VLM_RELATIVE = {
+  id: 'I_0_1',
+  sex: 'MALE',
+  affectedStatus: 'UNAFFECTED',
+  phenotypes: [],
+  progressStatus: 'UNKNOWN_PROGRESS',
+  disease: null,
+  variants: [{ interpretationStatus: 'UNKNOWN_STATUS', allelicState: { id: 'GENO:0000135', label: 'heterozygous' } }],
+  contactEmail: 'vlm@node1.org',
+}
+
+export const VLM_DETAILS = [
+  { id: 'I_0_0', proband: VLM_PROBAND, relatives: [VLM_RELATIVE] },
+  {
+    id: '1001',
+    proband: {
+      id: 'subject_2001',
+      sex: 'FEMALE',
+      affectedStatus: null,
+      phenotypes: [{ id: 'HP:0001250', label: 'Seizure' }],
+      progressStatus: 'SOLVED',
+      disease: { label: 'Epilepsy' },
+      variants: [
+        { interpretationStatus: 'CAUSATIVE', allelicState: null },
+        { interpretationStatus: 'CANDIDATE', allelicState: null },
+      ],
+      contactEmail: null,
+    },
+    relatives: [],
+  },
+  {
+    id: '1002',
+    proband: {
+      id: 'subject_2002',
+      sex: null,
+      affectedStatus: null,
+      phenotypes: [],
+      progressStatus: 'SOLVED',
+      disease: null,
+      variants: [{ interpretationStatus: 'CAUSATIVE', allelicState: null }],
+      contactEmail: null,
+    },
+    relatives: [],
+  },
+]
