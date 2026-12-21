@@ -12,7 +12,8 @@ from seqr.models import Project, Family, Individual
 from seqr.views.apis.anvil_workspace_api import anvil_workspace_page, create_project_from_workspace, \
     validate_anvil_vcf, grant_workspace_access, add_workspace_data, get_anvil_vcf_list, get_anvil_igv_options
 from seqr.views.utils.test_utils import AnvilAuthenticationTestCase, AuthenticationTestCase, AirtableTest, \
-    TEST_WORKSPACE_NAMESPACE, TEST_WORKSPACE_NAME, TEST_WORKSPACE_NAME1, TEST_NO_PROJECT_WORKSPACE_NAME, TEST_NO_PROJECT_WORKSPACE_NAME2
+    TEST_WORKSPACE_NAMESPACE, TEST_WORKSPACE_NAME, TEST_WORKSPACE_NAME1, TEST_NO_PROJECT_WORKSPACE_NAME, TEST_NO_PROJECT_WORKSPACE_NAME2, \
+    get_ws_al_side_effect
 from seqr.views.utils.terra_api_utils import remove_token, TerraAPIException, TerraRefreshTokenFailedException
 from settings import SEQR_SLACK_ANVIL_DATA_LOADING_CHANNEL, SEQR_SLACK_LOADING_NOTIFICATION_CHANNEL
 
@@ -346,12 +347,18 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         responses.calls.reset()
 
         # Test empty sharded data path
-        sharded_list_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&prefix=test_path-&prettyPrint=false'
+        sharded_list_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&matchGlob=test_path-%2A.vcf.gz&prettyPrint=false'
         responses.add(responses.GET, sharded_list_url, json={})
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_SHARDED_DATA_PATH))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], ['Data file or path /test_path-*.vcf.gz is not found.'])
         self.assertListEqual([call.request.url for call in responses.calls], [sharded_list_url])
+        responses.calls.reset()
+
+        responses.replace(responses.GET, sharded_list_url, status=404)
+        response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_SHARDED_DATA_PATH))
+        self.assertEqual(response.status_code, 400)
+        self.assertListEqual(response.json()['errors'], ['Data file or path /test_path-*.vcf.gz is not found.'])
         responses.calls.reset()
 
         response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_BAD_DATA_PATH))
@@ -376,6 +383,12 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         self.assertListEqual(response.json()['errors'], [
             'Unable to read the VCF file. This often occurs when a file is improperly gzipped, or when the file extension does not align with the file type (i.e. a .gz file that is not actually gzipped)',
         ])
+
+        # test file that is not gzipped
+        responses.replace(responses.GET, gz_download_url, body=b''.join(BASIC_META + HEADER_LINE + DATA_LINES))
+        response = self.client.post(url, content_type='application/json', data=json.dumps(REQUEST_BODY_GZ_DATA_PATH))
+        self.assertEqual(response.status_code, 400)
+        self.assertListEqual(response.json()['errors'], ['No header found in the VCF file.'])
 
         # test header errors
         responses.replace(
@@ -501,6 +514,17 @@ class AnvilWorkspaceAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), {response_key: expected_files})
         self.assertListEqual([call.request.url for call in responses.calls], [list_url])
+
+        # Test requester pays bucket
+        responses.calls.reset()
+        secure_list_url = 'https://mock-storage.googleapis.com/storage/v1/b/fc-secure-test_bucket/o?projection=noAcl&userProject=anvil-datastorage&prettyPrint=false'
+        responses.add(responses.GET, secure_list_url, json={})
+        self.mock_get_ws_access_level.side_effect = lambda *args, **kwargs: {
+            **get_ws_al_side_effect(*args, **kwargs), 'workspace': {'bucketName': 'fc-secure-test_bucket'},
+        }
+        response = self.client.get(url, content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        self.assertListEqual([call.request.url for call in responses.calls], [secure_list_url])
 
 
 @mock.patch('seqr.utils.add_data_utils.LOADING_DATASETS_DIR', 'gs://seqr-loading-temp/v3.1')

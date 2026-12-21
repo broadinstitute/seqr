@@ -869,6 +869,28 @@ class ReportAPITest(AirtableTest):
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], ['Invalid Delivery Path: folder not found'])
 
+        response = self.client.post(url, content_type='application/json', data=json.dumps({**body, 'deliveryPath': 'gs://anvil-upload/delivery/'}))
+        self.assertEqual(response.status_code, 400)
+        self.assertListEqual(response.json()['errors'], ['Invalid Delivery Path: folder not found'])
+
+        responses.add(
+            responses.GET, 'https://mock-storage.googleapis.com/storage/v1/b/anvil-upload/o?maxResults=1&projection=noAcl&prettyPrint=false',
+            json={},
+        )
+        response = self.client.post(url, content_type='application/json', data=json.dumps({**body, 'deliveryPath': 'gs://anvil-upload'}))
+        self.assertEqual(response.status_code, 400)
+        self.assertListEqual(response.json()['errors'], [
+            'Unable to load data model: 404 Client Error: Not Found for url: http://raw.githubusercontent.com/gregor_data_model.json',
+        ])
+
+        responses.add(
+            responses.GET, 'https://mock-storage.googleapis.com/storage/v1/b/missing-bucket/o?maxResults=1&projection=noAcl&prefix=delivery%2F&prettyPrint=false',
+            status=404,
+        )
+        response = self.client.post(url, content_type='application/json', data=json.dumps({**body, 'deliveryPath': 'gs://missing-bucket/delivery'}))
+        self.assertEqual(response.status_code, 400)
+        self.assertListEqual(response.json()['errors'], ['Invalid Delivery Path: folder not found'])
+
         responses.add(
             responses.GET,
             'https://mock-storage.googleapis.com/storage/v1/b/anvil-upload/o?maxResults=1&projection=noAcl&prefix=delivery%2F&prettyPrint=false',
@@ -1018,7 +1040,7 @@ class ReportAPITest(AirtableTest):
             },
         })
         mock_open.reset_mock()
-        response = self.client.post(url, content_type='application/json', data=json.dumps(body))
+        response = self.client.post(url, content_type='application/json', data=json.dumps({**body, 'deliveryPath': 'gs://anvil-upload/delivery/'}))
         self.assertEqual(response.status_code, 200)
         expected_response['info'][0] = expected_response['info'][0].replace('9', '10')
         expected_response['warnings'][0] = expected_response['warnings'][0].replace('Broad_NA20881', 'Broad_NA20881, Broad_NA20885, Broad_NA20889')

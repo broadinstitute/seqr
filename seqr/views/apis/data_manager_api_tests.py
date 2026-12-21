@@ -1059,7 +1059,7 @@ class DataManagerAPITest(AirtableTest):
         self.assertDictEqual(response.json(), {'vcfSamples': vcf_samples})
         self._assert_expected_read_vcf_header_calls(body)
 
-        self._set_file_list_not_found('sharded_vcf/part0')
+        self._set_file_list_not_found('sharded_vcf/part0*.vcf')
         body = {**self.REQUEST_BODY, 'filePath': f'{self.CALLSET_DIR}/sharded_vcf/part0*.vcf'}
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 400)
@@ -1068,7 +1068,7 @@ class DataManagerAPITest(AirtableTest):
         )
 
         self._add_file_list_iter(
-            'sharded_vcf/part0', ['sharded_vcf/part001.vcf', 'sharded_vcf/part002.vcf'], vcf_file_rows,
+            'sharded_vcf/part0*.vcf', ['sharded_vcf/part001.vcf', 'sharded_vcf/part002.vcf'], vcf_file_rows,
         )
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 200)
@@ -1085,7 +1085,7 @@ class DataManagerAPITest(AirtableTest):
         }))
         self._assert_expected_validate_mito_response(response)
 
-    def _set_file_list_not_found(self, prefix):
+    def _set_file_list_not_found(self, file_glob):
         self._set_file_not_found()
 
     @mock.patch('seqr.views.utils.permissions_utils.INTERNAL_NAMESPACES', ['my-seqr-billing', 'ext-data'])
@@ -1437,7 +1437,7 @@ class LocalDataManagerAPITest(AuthenticationTestCase, DataManagerAPITest):
         else:
             self.mock_unzipped_file_iter.return_value += stdout
 
-    def _add_file_list_iter(self, prefix, file_list, stdout):
+    def _add_file_list_iter(self, file_glob, file_list, stdout):
         self.mock_does_file_exist.return_value = True
         self.mock_unzipped_file_iter.return_value = stdout
         self.mock_glob.return_value = [f'/local_dir/{file}' for file in file_list]
@@ -1553,10 +1553,10 @@ class AnvilDataManagerAPITest(AnvilAuthenticationTestCase, DataManagerAPITest):
             status=404,
         )
 
-    def _set_file_list_not_found(self, prefix):
+    def _set_file_list_not_found(self, file_glob):
         responses.add(
             responses.GET,
-            f'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&prefix={quote_plus(prefix)}&prettyPrint=false',
+            f'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&matchGlob={quote_plus(file_glob)}&prettyPrint=false',
             json={},
         )
 
@@ -1587,10 +1587,10 @@ class AnvilDataManagerAPITest(AnvilAuthenticationTestCase, DataManagerAPITest):
             body=gzip.compress(data.encode()) if file_name.endswith('gz') else data,
         )
 
-    def _add_file_list_iter(self, prefix, file_list, stdout):
+    def _add_file_list_iter(self, file_glob, file_list, stdout):
         responses.add(
             responses.GET,
-            f'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&prefix={quote_plus(prefix)}&prettyPrint=false',
+            f'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&matchGlob={quote_plus(file_glob)}&prettyPrint=false',
             json={'items': [{'name': file} for file in file_list]},
         )
         for file in file_list:
@@ -1823,14 +1823,14 @@ Loading pipeline should be triggered with:
             '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Approximate read depth (reads with MQ=255 or with bad mates are filtered)">\n',
             '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tHG00735\tNA19675_1\tNA19679\n'
         ]
-        self._add_file_list_iter('sv_callsets/', ['sv_callsets/merged.sv.vcf.gz'], vcf_file_rows)
+        self._add_file_list_iter('sv_callsets/*.vcf.gz', ['sv_callsets/merged.sv.vcf.gz'], vcf_file_rows)
         response = self.client.post(url, content_type='application/json', data=json.dumps(body))
         self.assertEqual(response.status_code, 400)
         self.assertListEqual(response.json()['errors'], [
             'Multiple samples found in gs://test_bucket/sv_callsets/merged.sv.vcf.gz',
         ])
 
-        sv_list_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&prefix=sv_callsets%2F&prettyPrint=false'
+        sv_list_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o?projection=noAcl&matchGlob=sv_callsets%2F%2A.vcf.gz&prettyPrint=false'
         na19675_sv_download_url = 'https://mock-storage.googleapis.com/download/storage/v1/b/test_bucket/o/sv_callsets%2FNA19675_1.sv.vcf.gz?alt=media'
         hg00735_cnv_download_url = 'https://mock-storage.googleapis.com/download/storage/v1/b/test_bucket/o/sv_callsets%2FHG00735.cnv.vcf.gz?alt=media'
         vcf_header_row_2 = '#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tHG00735\n'

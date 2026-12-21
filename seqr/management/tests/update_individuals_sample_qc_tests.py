@@ -11,7 +11,7 @@ from seqr.models import Individual
 from seqr.views.utils.test_utils import add_gs_file_download_responses
 
 METADATA_PATH = 'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-02-24/metadata.json'
-LIST_URL = f'https://mock-storage.googleapis.com/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&prefix={quote_plus(METADATA_PATH)}&prettyPrint=false'
+LIST_URL = f'https://mock-storage.googleapis.com/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&matchGlob={quote_plus(METADATA_PATH)}&prettyPrint=false'
 EXISTS_URL = f'https://mock-storage.googleapis.com/storage/v1/b/seqr-hail-search-data/o/{quote_plus(METADATA_PATH)}?fields=name&prettyPrint=false'
 DOWNLOAD_URL = f'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-hail-search-data/o/{quote_plus(METADATA_PATH)}?alt=media'
 

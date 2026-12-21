@@ -1,13 +1,13 @@
 import os
-import re
 
+from google.api_core.exceptions import NotFound
 from google.cloud import storage
 
 
 def _parse_gs_path(gs_path, no_project=False):
     if not is_google_bucket_file_path(gs_path):
         raise Exception('A Google Storage path is expected.')
-    bucket_name, path = gs_path.replace('gs://', '', 1).split('/', 1)
+    bucket_name, _, path = gs_path.replace('gs://', '', 1).partition('/')
     user_project = get_google_project(gs_path) if not no_project else None
     bucket = storage.Client().bucket(bucket_name, user_project=user_project)
     return bucket, path
@@ -31,8 +31,15 @@ def does_gs_file_exist(file_path):
 
 
 def does_gs_folder_exist(file_path):
-    bucket, blob_name = _parse_gs_path(file_path)
-    return any(bucket.list_blobs(prefix=f'{blob_name}/', max_results=1))
+    bucket, blob_name = _parse_gs_path(file_path.rstrip('/'))
+    kwargs = {'max_results': 1}
+    if blob_name:
+        kwargs['prefix'] = f'{blob_name}/'
+    try:
+        blobs = list(bucket.list_blobs(**kwargs))
+    except NotFound:
+        return False
+    return bool(blobs) if blob_name else True
 
 
 def google_bucket_file_stream(no_project):
@@ -59,8 +66,7 @@ def cp_file_from_gs(gs_path, local_dir):
 
 
 def get_gs_files(gs_path, whole_bucket=False, **kwargs):
-    bucket, prefix = (storage.Client().bucket(gs_path), None) if whole_bucket \
-        else _parse_gs_path(gs_path.rstrip('/'))
+    bucket, prefix = _parse_gs_path(f'gs://{gs_path}' if whole_bucket else gs_path.rstrip('/'))
     if prefix:
         kwargs['prefix'] = f'{prefix}/'
     return [f'gs://{bucket.name}/{blob.name}' for blob in bucket.list_blobs(**kwargs)]
@@ -68,6 +74,7 @@ def get_gs_files(gs_path, whole_bucket=False, **kwargs):
 
 def get_gs_wildcard_match_files(gs_path):
     bucket, pattern = _parse_gs_path(gs_path)
-    blobs = bucket.list_blobs(prefix=pattern.split('*')[0])
-    regex = re.escape(pattern).replace(re.escape('*'), '.*')
-    return [f'gs://{bucket.name}/{blob.name}' for blob in blobs if re.fullmatch(regex, blob.name)]
+    try:
+        return [f'gs://{bucket.name}/{blob.name}' for blob in bucket.list_blobs(match_glob=pattern)]
+    except NotFound:
+        return []

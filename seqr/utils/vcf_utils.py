@@ -1,3 +1,4 @@
+import gzip
 import os
 import re
 
@@ -143,7 +144,7 @@ def _validate_vcf_and_get_samples(vcf_filename, genome_version, dataset_type, da
         header_line = next(_get_vcf_header_line(file_content, meta))
     except FileNotFoundError:
         raise ErrorsWarningsException([f'Data file or path {path_name or data_path} is not found.'], [])
-    except StopIteration:
+    except (StopIteration, gzip.BadGzipFile):
         raise ErrorsWarningsException(['No header found in the VCF file.'], [])
     except UnicodeDecodeError:
         raise ErrorsWarningsException([

@@ -839,8 +839,8 @@ class AirtableCheckNewSamplesTest(AnvilAuthenticationTestCase, CheckNewSamplesTe
     PROJECT_EMAIL_HTML = ANVIL_HTML_EMAIL
 
     STORAGE_URL = 'https://mock-storage.googleapis.com'
-    LIST_URL = f'{STORAGE_URL}/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&prefix=v3.1%2F&prettyPrint=false'
-    LIST_MITO_URL = f'{STORAGE_URL}/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&prefix=v3.1%2FGRCh37%2FMITO%2Fruns%2F&prettyPrint=false'
+    LIST_URL = f'{STORAGE_URL}/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&matchGlob={quote_plus("v3.1/*/*/runs/*/*")}&prettyPrint=false'
+    LIST_MITO_URL = f'{STORAGE_URL}/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&matchGlob={quote_plus("v3.1/GRCh37/MITO/runs/*/*")}&prettyPrint=false'
     UPLOAD_URL = f'{STORAGE_URL}/upload/storage/v1/b/seqr-hail-search-data/o?uploadType=multipart'
 
     AIRTABLE_LOGS = [
