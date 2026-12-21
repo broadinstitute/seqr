@@ -2,6 +2,7 @@ from aiohttp import web, ClientSession
 import jwt
 import logging
 import os
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +26,11 @@ async def authenticate(request: web.Request):
         raise web.HTTPForbidden(reason='Invalid token scheme')
 
     try:
-        decoded = jwt.decode(token, algorithms=['RS256'], issuer=VLM_AUTH_API, options={
-            'verify_signature': False, 'verify_iss': True, 'verify_exp': True, 'require': ['azp'],
-        })
+        signing_key = await _get_signing_key(token)
+        decoded = jwt.decode(
+            token, signing_key, algorithms=['RS256'], issuer=VLM_AUTH_API, audience=VLM_CREDENTIALS_BODY['audience'],
+            options={'require': ['azp']}, leeway=30,
+        )
     except jwt.InvalidTokenError as e:
         raise web.HTTPForbidden(reason=f'Invalid token: {e}')
 
@@ -36,13 +39,24 @@ async def authenticate(request: web.Request):
     logger.info(f'Received match request from {client_info.get("name", client_id)}: {request.query_string}')
 
 
+async def _get_signing_key(token: str):
+    key_id = jwt.get_unverified_header(token).get('kid')
+    async with ClientSession(VLM_AUTH_API) as session:
+        async with session.get('/.well-known/jwks.json') as resp:
+            jwks = await _get_success_json(resp, 'Signing Key Error')
+    try:
+        return jwt.PyJWKSet.from_dict(jwks)[key_id].key
+    except KeyError:
+        raise jwt.InvalidTokenError('Unknown signing key')
+
+
 async def _get_valid_vlm_client_info(client_id: str) -> dict:
     async with ClientSession(VLM_AUTH_API) as session:
         async with session.post('/oauth/token', json=VLM_CREDENTIALS_BODY) as resp:
             token = (await _get_success_json(resp, 'Credential Check Error')).get('access_token')
 
         headers = {'Authorization': f'Bearer {token}'}
-        async with session.get(f'/api/v2/clients/{client_id}', headers=headers) as resp:
+        async with session.get(f'/api/v2/clients/{quote(client_id, safe="")}', headers=headers) as resp:
             return await _get_success_json(resp, f'Invalid Client ID {client_id}')
 
 async def _get_success_json(resp, error_title) -> dict:
