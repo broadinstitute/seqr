@@ -130,16 +130,7 @@ test('shows VLM match details', async () => {
     },
   })
   mockFetchResponse()
-  mockFetchResponse({ vlmDetails: VLM_DETAILS })
-  mockFetchResponse({ error: 'Unable to load VLM match details from Node 2' }, { ok: false })
-  mockFetchResponse({ vlmDetails: [] })
-  const store = configureStore([thunk])({
-    ...STATE,
-    meta: { vlmEnabled: true },
-    modal: {
-      'vlmDetails-Node 1': { open: true }, 'vlmDetails-Node 2': { open: true }, 'vlmDetails-Node 3': { open: true },
-    },
-  })
+  const store = configureStore([thunk])({ ...STATE, meta: { vlmEnabled: true } })
 
   const wrapper = mount(
     <Provider store={store}>
@@ -151,14 +142,31 @@ test('shows VLM match details', async () => {
   await flushAll()
   wrapper.update()
 
-  expect(fetch.mock.calls.map(call => call[0])).toEqual([
-    `/api/vlm_lookup?${query}`, `/api/variant_lookup?${query}`, `/api/vlm_lookup/Node%201/details?${query}`,
-    `/api/vlm_lookup/Node%202/details?${query}`, `/api/vlm_lookup/Node%203/details?${query}`,
+  expect(fetch.mock.calls.map(call => call[0])).toEqual([`/api/vlm_lookup?${query}`, `/api/variant_lookup?${query}`])
+  expect(wrapper.find('VlmNodeRows').map(node => node.children().length)).toEqual([2, 1, 1])
+  expect(wrapper.find('VlmNodeRows').find('TableHeaderCell')).toHaveLength(0)
+  const statuses = () => wrapper.find('VlmDetailsStatus').map(status => status.text())
+  expect(statuses()).toEqual(['Not loaded', 'Not loaded', 'Not loaded'])
+
+  mockFetchResponse({ vlmDetails: VLM_DETAILS })
+  mockFetchResponse({ error: 'Unable to load VLM match details from Node 2' }, { ok: false })
+  mockFetchResponse({ vlmDetails: [] })
+  const toggles = wrapper.find('Icon').filterWhere(icon => icon.prop('name') === 'dropdown')
+  expect(toggles).toHaveLength(3)
+  toggles.forEach(toggle => toggle.simulate('click'))
+  wrapper.update()
+  expect(wrapper.find('VlmDetailsStatus').find('Loader')).toHaveLength(3)
+  await flushAll()
+  wrapper.update()
+  expect(statuses()).toEqual(['3 cases', 'Failed', 'No cases'])
+
+  expect(fetch.mock.calls.map(call => call[0]).slice(2)).toEqual([
+    `/api/vlm_lookup/Node%201/details?${query}`, `/api/vlm_lookup/Node%202/details?${query}`,
+    `/api/vlm_lookup/Node%203/details?${query}`,
   ])
-  expect(wrapper.find('ModalHeader').map(header => header.text())).toEqual([
-    'Node 1 Match Details', 'Node 2 Match Details', 'Node 3 Match Details',
-  ])
-  const details = wrapper.find('ModalContent').at(0)
+  const detailCells = wrapper.find('VlmNodeRows').map(node => node.children().last().find('TableCell').first())
+  expect(detailCells.map(cell => cell.prop('colSpan'))).toEqual([3, 3, 3])
+  const details = detailCells[0]
   expect(details.find('TableHeaderCell').map(cell => cell.text())).toEqual([
     'Case', 'Individual', 'Sex', 'Affected', 'Genotype', 'Variant Status', 'Case Status', 'Disease', 'Phenotypes',
     'Contact',
@@ -180,13 +188,25 @@ test('shows VLM match details', async () => {
     '1001', 'subject_2001 (proband)', 'Female', '', '', '', 'Solved', 'Epilepsy', 'Seizure (HP:0001250)', '',
   ])
   expect(rowText(3)).toEqual(['1002', 'subject_2002 (proband)', '', '', '', 'Causative', 'Solved', '', '', ''])
-  expect(wrapper.find('ModalContent').at(1).text()).toBe('Unable to load VLM match details from Node 2')
-  expect(wrapper.find('ModalContent').at(2).text()).toBe('No match details returned')
+  expect(detailCells[1].text()).toBe('Unable to load VLM match details from Node 2')
+  expect(detailCells[2].text()).toBe('No match details returned')
 
-  const detailButtons = wrapper.find('Button').filterWhere(button => button.prop('content') === 'Details')
-  expect(detailButtons).toHaveLength(3)
-  detailButtons.at(0).simulate('click')
-  expect(store.getActions()).toContainEqual(expect.objectContaining({
-    updatesById: { 'vlmDetails-Node 1': { open: true } },
-  }))
+  const toggleNode = (index) => {
+    wrapper.find('Icon').filterWhere(icon => icon.prop('name') === 'dropdown').at(index).simulate('click')
+    wrapper.update()
+  }
+  toggleNode(0)
+  expect(wrapper.find('VlmNodeRows').map(node => node.children().length)).toEqual([2, 2, 2])
+  toggleNode(0)
+  expect(wrapper.find('VlmNodeRows').at(0).find('TableHeaderCell')).toHaveLength(10)
+  expect(fetch.mock.calls).toHaveLength(5)
+
+  // reopening a node which failed to load tries again
+  mockFetchResponse({ vlmDetails: [VLM_DETAILS[1]] })
+  toggleNode(1)
+  toggleNode(1)
+  await flushAll()
+  wrapper.update()
+  expect(fetch.mock.calls).toHaveLength(6)
+  expect(statuses()).toEqual(['3 cases', '1 case', 'No cases'])
 })
