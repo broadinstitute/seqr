@@ -7,8 +7,8 @@ from django.db import transaction
 from django.urls.base import reverse
 
 from seqr.models import LocusList, Project, VariantSearch
-from seqr.views.apis.variant_search_api import vlm_lookup_handler, search_context_handler, get_saved_search_handler, \
-    create_saved_search_handler, update_saved_search_handler, delete_saved_search_handler
+from seqr.views.apis.variant_search_api import vlm_lookup_handler, vlm_lookup_detail_handler, search_context_handler, \
+    get_saved_search_handler, create_saved_search_handler, update_saved_search_handler, delete_saved_search_handler
 from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, LOCUS_LIST_FIELDS, PA_LOCUS_LIST_FIELDS, \
     ANALYSIS_GROUP_FIELDS, DYNAMIC_ANALYSIS_GROUP_FIELDS
 
@@ -34,9 +34,15 @@ EXPECTED_SEARCH_CONTEXT_RESPONSE = {
 MOCK_TOKEN = 'mock_token' # nosec
 MOCK_CLIENT_ID = 'mock_client_id'
 VLM_CLIENTS_RESPONSE = [
-    {'client_id': MOCK_CLIENT_ID, 'name': 'Self', 'client_metadata': {'match_url': 'https://self.com'}},
-    {'client_id': 'client1', 'name': 'Node 1', 'client_metadata': {'match_url': 'https://node1.com'}},
-    {'client_id': 'client2', 'name': 'Node 2', 'client_metadata': {'match_url': 'https://node2.com'}},
+    {'client_id': MOCK_CLIENT_ID, 'name': 'Self', 'client_metadata': {
+        'match_url': 'https://self.com', 'detail_url': 'https://self.com/detail',
+    }},
+    {'client_id': 'client1', 'name': 'Node 1', 'client_metadata': {
+        'match_url': 'https://node1.com', 'detail_url': 'https://node1.com/detail',
+    }},
+    {'client_id': 'client2', 'name': 'Node 2', 'client_metadata': {
+        'match_url': 'https://node2.com', 'detail_url': 'https://node2.com/detail',
+    }},
     {'client_id': 'client1', 'name': 'Node 3', 'client_metadata': {'other_url': 'https://node3.com'}},
     {'client_id': 'client1', 'name': 'Node 4'},
 ]
@@ -139,6 +145,139 @@ VLM_MATCH_RESPONSE_2 = {
             },
         ],
     }
+}
+VLM_DETAIL_PROBAND = {
+    'id': 'I_0_0',
+    'subject': {'id': 'I_0_0', 'sex': 'FEMALE'},
+    'phenotypic_features': [
+        {'id': 'HP:0002011', 'label': 'Morphological central nervous system abnormality'},
+        {'id': 'HP:0011675', 'label': 'Arrhythmia'},
+    ],
+    'interpretations': [{
+        'id': 'I_0_0',
+        'progress_status': 'SOLVED',
+        'diagnosis': {
+            'disease': {'id': 'MONDO:0044970', 'label': 'mitochondrial disease'},
+            'genomic_interpretations': [{
+                'subject_or_biosample_id': 'I_0_0',
+                'interpretation_status': 'CANDIDATE',
+                'call': {'variation_descriptor': {'allelic_state': {'id': 'GENO:0000135', 'label': 'heterozygous'}}},
+            }],
+        },
+    }],
+    'meta_data': {'phenopacket_schema_version': '2.0', 'submitted_by': 'vlm@node1.org', 'resources': []},
+}
+VLM_DETAIL_RELATIVE = {
+    'id': 'I_0_1',
+    'subject': {'id': 'I_0_1', 'sex': 'MALE'},
+    'phenotypic_features': [],
+    'interpretations': [{
+        'id': 'I_0_1',
+        'progress_status': 'UNKNOWN_PROGRESS',
+        'diagnosis': {'genomic_interpretations': [{
+            'subject_or_biosample_id': 'I_0_1',
+            'interpretation_status': 'UNKNOWN_STATUS',
+            'call': {'variation_descriptor': {'allelic_state': {'id': 'GENO:0000135', 'label': 'heterozygous'}}},
+        }]},
+    }],
+    'meta_data': {'phenopacket_schema_version': '2.0', 'submitted_by': 'vlm@node1.org', 'resources': []},
+}
+VLM_DETAIL_PEDIGREE = {'persons': [
+    {
+        'family_id': 'F_0', 'individual_id': 'I_0_0', 'paternal_id': '0', 'maternal_id': '0', 'sex': 'FEMALE',
+        'affected_status': 'AFFECTED',
+    },
+    {
+        'family_id': 'F_0', 'individual_id': 'I_0_1', 'paternal_id': '0', 'maternal_id': '0', 'sex': 'MALE',
+        'affected_status': 'UNAFFECTED',
+    },
+]}
+VLM_DETAIL_RESULT_SET = {
+    'exists': True,
+    'id': 'Node1',
+    'results': [
+        {
+            'id': 'I_0_0', 'proband': VLM_DETAIL_PROBAND, 'relatives': [VLM_DETAIL_RELATIVE],
+            'pedigree': VLM_DETAIL_PEDIGREE, 'meta_data': {'phenopacket_schema_version': '2.0', 'resources': []},
+        },
+        {
+            'id': 'I_0_1', 'proband': VLM_DETAIL_RELATIVE, 'relatives': [VLM_DETAIL_PROBAND],
+            'pedigree': VLM_DETAIL_PEDIGREE, 'meta_data': {'phenopacket_schema_version': '2.0', 'resources': []},
+        },
+    ],
+    'resultsCount': 2,
+    'setType': 'Family',
+}
+VLM_DETAIL_RESPONSE = {
+    **VLM_MATCH_RESPONSE,
+    'meta': {**VLM_MATCH_RESPONSE['meta'], 'returnedSchemas': [{'entityType': 'Family', 'schema': 'phenopacket-2.0'}]},
+    'responseSummary': {'exists': True, 'total': 2},
+    'response': {'resultSets': [VLM_DETAIL_RESULT_SET]},
+}
+VLM_DETAIL_RESPONSE_2 = {
+    **VLM_DETAIL_RESPONSE,
+    'response': {'resultSets': [
+        {
+            'id': '1001',
+            'pedigree': {'persons': [
+                {'affected_status': 'UNAFFECTED', 'family_id': '1001', 'individual_id': '2001', 'sex': 'Female'},
+            ]},
+            'proband': {
+                'id': 'phenopacket_2001',
+                'subject': {'id': 'subject_2001', 'sex': 'FEMALE'},
+                'phenotypicFeatures': [{'type': {'id': 'HP:0001250', 'label': 'Seizure'}}],
+                'interpretations': [{
+                    'id': 'interpretation_2001',
+                    'progressStatus': 'SOLVED',
+                    'diagnosis': {'disease': {'label': 'Epilepsy'}, 'genomicInterpretations': [
+                        {'interpretationStatus': 'CAUSATIVE', 'variantInterpretation': {'variationDescriptor': {}}},
+                        {'interpretationStatus': 'CANDIDATE', 'variantInterpretation': {'variationDescriptor': {}}},
+                    ]},
+                }],
+                'metaData': {'createdBy': 'node2', 'phenopacketSchemaVersion': '2.0'},
+            },
+        },
+        {
+            'id': '1002',
+            'pedigree': {'persons': [
+                {'affected_status': 'UNAFFECTED', 'family_id': '1002', 'individual_id': '2002', 'sex': 'UNKNOWN'},
+            ]},
+            'proband': {
+                'id': 'phenopacket_2002', 'subject': {'id': 'subject_2002'},
+                'interpretations': [{'progressStatus': 'SOLVED', 'diagnosis': {'disease': {}, 'genomicInterpretations': [
+                    {'interpretationStatus': 'CAUSATIVE', 'variantInterpretation': {'variationDescriptor': {}}},
+                ]}}],
+                'metaData': {'createdBy': 'node2', 'phenopacketSchemaVersion': '2.0'},
+            },
+        },
+    ]},
+}
+EXPECTED_VLM_PROBAND = {
+    'id': 'I_0_0',
+    'sex': 'FEMALE',
+    'affectedStatus': 'AFFECTED',
+    'phenotypes': [
+        {'id': 'HP:0002011', 'label': 'Morphological central nervous system abnormality'},
+        {'id': 'HP:0011675', 'label': 'Arrhythmia'},
+    ],
+    'progressStatus': 'SOLVED',
+    'disease': {'id': 'MONDO:0044970', 'label': 'mitochondrial disease'},
+    'variants': [{
+        'interpretationStatus': 'CANDIDATE', 'allelicState': {'id': 'GENO:0000135', 'label': 'heterozygous'},
+    }],
+    'contactEmail': 'vlm@node1.org',
+}
+EXPECTED_VLM_RELATIVE = {
+    'id': 'I_0_1',
+    'sex': 'MALE',
+    'affectedStatus': 'UNAFFECTED',
+    'phenotypes': [],
+    'progressStatus': 'UNKNOWN_PROGRESS',
+    'disease': None,
+    'variants': [{
+        'interpretationStatus': 'UNKNOWN_STATUS', 'allelicState': {'id': 'GENO:0000135', 'label': 'heterozygous'},
+    }],
+    'contactEmail': 'vlm@node1.org',
 }
 
 
@@ -275,6 +414,7 @@ class VariantSearchAPITest(object):
 
         base_url = reverse(vlm_lookup_handler)
         url = f'{base_url}?variantId=1-10439-C-A&genomeVersion=38'
+        details_url = f"{reverse(vlm_lookup_detail_handler, args=['Node 1'])}?variantId=1-10439-C-A&genomeVersion=38"
         self.check_require_login(url)
 
         response = self.client.get(f'{base_url}?variantId=phase2_DEL_chr14_464')
@@ -340,6 +480,94 @@ class VariantSearchAPITest(object):
             ('Loaded VLM_CLIENTS from redis', None),
         ])
         self.assert_json_logs(self.no_access_user, expected_logs[:2], offset=2)
+
+        # test match details
+        node_1_details_url = node_1_url.replace('.com/', '.com/detail')
+        responses.add(responses.GET, node_1_details_url, json=VLM_DETAIL_RESPONSE)
+        node_2_details_url = node_2_url.replace('.com/', '.com/detail')
+        responses.add(responses.GET, node_2_details_url, status=500)
+
+        self.client.logout()
+        self.check_require_login(details_url)
+
+        self.reset_logs()
+        responses.calls.reset()
+        response = self.client.get(details_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertDictEqual(response.json(), {'vlmDetails': [
+            {'id': 'I_0_0', 'proband': EXPECTED_VLM_PROBAND, 'relatives': [EXPECTED_VLM_RELATIVE]},
+            {'id': 'I_0_1', 'proband': EXPECTED_VLM_RELATIVE, 'relatives': [EXPECTED_VLM_PROBAND]},
+        ]})
+        self.assertEqual(len(responses.calls), 2)
+        self.assertEqual(responses.calls[1].request.url, node_1_details_url)
+        self.assertSetEqual({call.request.headers['Authorization'] for call in responses.calls}, {'Bearer mock_token'})
+        self.assert_json_logs(None, [('Loaded VLM_TOKEN from redis', None)])
+        self.assert_json_logs(
+            self.no_access_user, [('VLM detail request to Node 1', {'detail': expected_params})], offset=1,
+        )
+
+        self.reset_logs()
+        responses.calls.reset()
+        response = self.client.get(f"{reverse(vlm_lookup_detail_handler, args=['Node 3'])}?variantId=1-10439-C-A")
+        self.assertEqual(response.status_code, 400)
+        self.assertDictEqual(response.json(), {'error': 'VLM match details are not available for Node 3'})
+        self.assertEqual(len(responses.calls), 0)
+        self.assert_json_logs(None, [
+            ('Loaded VLM_TOKEN from redis', None),
+            ('Loaded VLM_DETAIL_CLIENTS from redis', None),
+        ])
+
+        response = self.client.get(f"{reverse(vlm_lookup_detail_handler, args=['Self'])}?variantId=1-10439-C-A")
+        self.assertEqual(response.status_code, 400)
+        self.assertDictEqual(response.json(), {'error': 'VLM match details are not available for Self'})
+
+        url = f"{reverse(vlm_lookup_detail_handler, args=['Node 2'])}?variantId=1-10439-C-A"
+        self.reset_logs()
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 400)
+        self.assertDictEqual(response.json(), {'error': 'Unable to load VLM match details from Node 2'})
+        self.assert_json_logs(self.no_access_user, [
+            ('VLM detail request to Node 2', {'detail': expected_params}),
+            (f'VLM Node 2 detail error: 500 Server Error: Internal Server Error for url: {node_2_details_url}', {
+                'severity': 'ERROR',
+                '@type': 'type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent',
+                'detail': expected_params,
+            }),
+        ], offset=2)
+
+        # test responses which do not follow the documented schema
+        responses.replace(responses.GET, node_2_details_url, json=VLM_DETAIL_RESPONSE_2)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertDictEqual(response.json(), {'vlmDetails': [
+            {'id': '1001', 'proband': {
+                'id': 'subject_2001', 'sex': 'FEMALE', 'affectedStatus': None,
+                'phenotypes': [{'id': 'HP:0001250', 'label': 'Seizure'}], 'progressStatus': 'SOLVED',
+                'disease': {'label': 'Epilepsy'},
+                'variants': [
+                    {'interpretationStatus': 'CAUSATIVE', 'allelicState': None},
+                    {'interpretationStatus': 'CANDIDATE', 'allelicState': None},
+                ],
+                'contactEmail': None,
+            }, 'relatives': []},
+            {'id': '1002', 'proband': {
+                'id': 'subject_2002', 'sex': None, 'affectedStatus': None, 'phenotypes': [], 'progressStatus': 'SOLVED',
+                'disease': None, 'variants': [{'interpretationStatus': 'CAUSATIVE', 'allelicState': None}],
+                'contactEmail': None,
+            }, 'relatives': []},
+        ]})
+
+        responses.replace(responses.GET, node_2_details_url, json={**VLM_DETAIL_RESPONSE, 'response': {'resultSets': [
+            {**VLM_DETAIL_RESULT_SET, 'results': [], 'resultsCount': 0},
+        ]}})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertDictEqual(response.json(), {'vlmDetails': []})
+
+        self.assertSetEqual(set(mock_cache.keys()), {'VLM_TOKEN', 'VLM_CLIENTS', 'VLM_DETAIL_CLIENTS'})
+        self.assertDictEqual(json.loads(mock_cache['VLM_CLIENTS']), {
+            'Node 1': 'https://node1.com', 'Node 2': 'https://node2.com',
+        })
 
 
     def test_saved_search(self):

@@ -1,8 +1,10 @@
 import requests
 
+from clickhouse_search.search import InvalidSearchException
 from reference_data.models import GENOME_VERSION_GRCh38, GENOME_VERSION_LOOKUP
 from seqr.utils.logging_utils import SeqrLogger
 from seqr.utils.redis_utils import safe_redis_get_json, safe_redis_set_json
+from seqr.views.utils.json_utils import _to_snake_case
 from settings import VLM_CLIENT_ID, VLM_CLIENT_SECRET, VLM_AUTH_API
 
 logger = SeqrLogger(__name__)
@@ -16,22 +18,12 @@ VLM_CREDENTIALS_BODY = {
 
 TOKEN_CACHE_KEY = 'VLM_TOKEN' # nosec
 CLIENTS_CACHE_KEY = 'VLM_CLIENTS'
+DETAIL_CLIENTS_CACHE_KEY = 'VLM_DETAIL_CLIENTS'
 
 def vlm_lookup(user, chrom, pos, ref, alt, genome_version=None, **kwargs):
-    token = _get_cached_auth0_response(
-        TOKEN_CACHE_KEY, path='oauth/token', method='POST', data=VLM_CREDENTIALS_BODY,
-        parse_response=lambda response_json: response_json.get('access_token'),
-    )
-
-    headers = {'Authorization': f'Bearer {token}'}
-    clients = _get_cached_auth0_response(CLIENTS_CACHE_KEY, path='api/v2/clients', headers=headers, params={
-        'fields': 'client_id,name,client_metadata', 'is_global': 'false',
-    }, parse_response=_parse_clients_response)
-
-    genome_version = GENOME_VERSION_LOOKUP[genome_version or GENOME_VERSION_GRCh38]
-    params = {
-        'assemblyId': genome_version, 'referenceName': chrom, 'start': pos, 'referenceBases': ref, 'alternateBases': alt,
-    }
+    headers = _get_auth0_headers()
+    clients = _get_vlm_clients(headers, CLIENTS_CACHE_KEY, 'match_url')
+    params = _get_vlm_params(chrom, pos, ref, alt, genome_version)
 
     results = {}
     for client_name, match_url in clients.items():
@@ -55,6 +47,44 @@ def vlm_lookup(user, chrom, pos, ref, alt, genome_version=None, **kwargs):
     return results
 
 
+def vlm_lookup_detail(user, node, chrom, pos, ref, alt, genome_version=None, **kwargs):
+    headers = _get_auth0_headers()
+    detail_url = _get_vlm_clients(headers, DETAIL_CLIENTS_CACHE_KEY, 'detail_url').get(node)
+    if not detail_url:
+        raise InvalidSearchException(f'VLM match details are not available for {node}')
+    params = _get_vlm_params(chrom, pos, ref, alt, genome_version)
+
+    logger.info(f'VLM detail request to {node}', user, detail=params)
+    try:
+        response = requests.get(detail_url, headers=headers, params=params, timeout=120)
+        response.raise_for_status()
+        return [_parse_detail_family(family) for family in _get_detail_families(response.json())]
+    except Exception as e:
+        logger.error(f'VLM {node} detail error: {e}', user, detail=params)
+        raise InvalidSearchException(f'Unable to load VLM match details from {node}')
+
+
+def _get_auth0_headers():
+    token = _get_cached_auth0_response(
+        TOKEN_CACHE_KEY, path='oauth/token', method='POST', data=VLM_CREDENTIALS_BODY,
+        parse_response=lambda response_json: response_json.get('access_token'),
+    )
+    return {'Authorization': f'Bearer {token}'}
+
+
+def _get_vlm_clients(headers, cache_key, url_field):
+    return _get_cached_auth0_response(cache_key, path='api/v2/clients', headers=headers, params={
+        'fields': 'client_id,name,client_metadata', 'is_global': 'false',
+    }, parse_response=lambda clients: _parse_clients_response(clients, url_field))
+
+
+def _get_vlm_params(chrom, pos, ref, alt, genome_version):
+    genome_version = GENOME_VERSION_LOOKUP[genome_version or GENOME_VERSION_GRCh38]
+    return {
+        'assemblyId': genome_version, 'referenceName': chrom, 'start': pos, 'referenceBases': ref, 'alternateBases': alt,
+    }
+
+
 def _get_cached_auth0_response(cache_key, path, parse_response, method='GET', **kwargs):
     value = safe_redis_get_json(cache_key)
     if value and cache_key:
@@ -67,8 +97,51 @@ def _get_cached_auth0_response(cache_key, path, parse_response, method='GET', **
     safe_redis_set_json(cache_key, value, expire=60*60*24)  # Cache for 24 hours
     return value
 
-def _parse_clients_response(clients):
+def _parse_clients_response(clients, url_field):
     return {
-        client['name']: client['client_metadata']['match_url'] for client in clients
-        if client['client_id'] != VLM_CLIENT_ID and client.get('client_metadata', {}).get('match_url')
+        client['name']: client['client_metadata'][url_field] for client in clients
+        if client['client_id'] != VLM_CLIENT_ID and client.get('client_metadata', {}).get(url_field)
+    }
+
+
+def _snake_case_keys(value):
+    if isinstance(value, dict):
+        return {_to_snake_case(k): _snake_case_keys(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_snake_case_keys(v) for v in value]
+    return value
+
+
+def _get_detail_families(response_json):
+    return [
+        result for result_set in _snake_case_keys(response_json)['response']['result_sets']
+        for result in ([result_set] if 'proband' in result_set else result_set['results'])
+    ]
+
+
+def _parse_detail_family(family):
+    persons = {person['individual_id']: person for person in family['pedigree']['persons']}
+    return {
+        'id': family['id'],
+        'proband': _parse_detail_phenopacket(family['proband'], persons),
+        'relatives': [_parse_detail_phenopacket(relative, persons) for relative in family.get('relatives', [])],
+    }
+
+
+def _parse_detail_phenopacket(phenopacket, persons):
+    subject = phenopacket['subject']
+    interpretation = phenopacket['interpretations'][0]
+    diagnosis = interpretation['diagnosis']
+    return {
+        'id': subject['id'],
+        'sex': subject.get('sex'),
+        'affectedStatus': persons.get(subject['id'], {}).get('affected_status'),
+        'phenotypes': [feature.get('type', feature) for feature in phenopacket.get('phenotypic_features', [])],
+        'progressStatus': interpretation['progress_status'],
+        'disease': diagnosis.get('disease') or None,
+        'variants': [{
+            'interpretationStatus': variant['interpretation_status'],
+            'allelicState': variant['call']['variation_descriptor']['allelic_state'] if 'call' in variant else None,
+        } for variant in diagnosis['genomic_interpretations']],
+        'contactEmail': phenopacket['meta_data'].get('submitted_by'),
     }
