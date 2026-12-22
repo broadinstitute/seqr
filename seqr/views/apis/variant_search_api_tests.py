@@ -225,7 +225,10 @@ VLM_DETAIL_RESPONSE_2 = {
             'proband': {
                 'id': 'phenopacket_2001',
                 'subject': {'id': 'subject_2001', 'sex': 'FEMALE'},
-                'phenotypicFeatures': [{'type': {'id': 'HP:0001250', 'label': 'Seizure'}}],
+                'phenotypicFeatures': [
+                    {'type': {'id': 'HP:0001250', 'label': 'Seizure'}},
+                    {'type': {'id': 'HP:0001252', 'label': 'Hypotonia'}, 'excluded': True},
+                ],
                 'interpretations': [{
                     'id': 'interpretation_2001',
                     'progressStatus': 'SOLVED',
@@ -562,7 +565,11 @@ class VariantSearchAPITest(object):
         self.assertDictEqual(response.json(), {'vlmDetails': [
             {'id': '1001', 'proband': {
                 'id': 'subject_2001', 'sex': 'FEMALE', 'affectedStatus': None,
-                'phenotypes': [{'id': 'HP:0001250', 'label': 'Seizure'}], 'progressStatus': 'SOLVED',
+                'phenotypes': [
+                    {'id': 'HP:0001250', 'label': 'Seizure'},
+                    {'id': 'HP:0001252', 'label': 'Hypotonia', 'excluded': True},
+                ],
+                'progressStatus': 'SOLVED',
                 'disease': {'label': 'Epilepsy'},
                 'variants': [
                     {'interpretationStatus': 'CAUSATIVE', 'allelicState': None},

@@ -282,7 +282,9 @@ export const VLM_DETAILS = [
       id: 'subject_2001',
       sex: 'FEMALE',
       affectedStatus: null,
-      phenotypes: [{ id: 'HP:0001250', label: 'Seizure' }],
+      phenotypes: [
+        { id: 'HP:0001250', label: 'Seizure' }, { id: 'HP:0001252', label: 'Hypotonia', excluded: true },
+      ],
       progressStatus: 'SOLVED',
       disease: { label: 'Epilepsy' },
       variants: [

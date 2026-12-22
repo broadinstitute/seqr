@@ -2,11 +2,16 @@ import React from 'react'
 import styled from 'styled-components'
 import { Label, Message, SemanticCOLORS, Table } from 'semantic-ui-react'
 
+import { compareObjects } from '../../../shared/utils/sortUtils'
 import { snakecaseToTitlecase } from '../../../shared/utils/stringUtils'
 
 type OntologyClass = {
   id?: string
   label: string
+}
+
+type VlmPhenotype = OntologyClass & {
+  excluded?: boolean
 }
 
 type VlmVariant = {
@@ -18,7 +23,7 @@ type VlmIndividual = {
   id: string
   sex: string | null
   affectedStatus: string | null
-  phenotypes: OntologyClass[]
+  phenotypes: VlmPhenotype[]
   progressStatus: string
   disease: OntologyClass | null
   variants: VlmVariant[]
@@ -57,9 +62,26 @@ const formatOntologyClass = (term: OntologyClass | null): string => (
 // nodes can list variants other than the searched one
 const getVariant = ({ variants }: VlmIndividual): VlmVariant => (variants.length === 1 ? variants[0] : {})
 
-const HEADERS = [
-  'Case', 'Individual', 'Sex', 'Affected', 'Genotype', 'Variant Status', 'Case Status', 'Disease', 'Phenotypes',
-  'Contact',
+const formatPhenotypes = ({ phenotypes }: VlmIndividual): string => phenotypes.map(
+  phenotype => `${formatOntologyClass(phenotype)}${phenotype.excluded ? ' (excluded)' : ''}`,
+).join(', ')
+
+type Column = {
+  content: string
+  getSortValue: (proband: VlmIndividual, caseId: string) => string | null | undefined
+}
+
+const COLUMNS: Column[] = [
+  { content: 'Case', getSortValue: (proband, caseId) => caseId },
+  { content: 'Individual', getSortValue: ({ id }) => id },
+  { content: 'Sex', getSortValue: ({ sex }) => sex },
+  { content: 'Affected', getSortValue: ({ affectedStatus }) => affectedStatus },
+  { content: 'Zygosity', getSortValue: proband => getVariant(proband).allelicState?.label },
+  { content: 'Variant Status', getSortValue: proband => getVariant(proband).interpretationStatus },
+  { content: 'Case Status', getSortValue: ({ progressStatus }) => progressStatus },
+  { content: 'Disease', getSortValue: ({ disease }) => formatOntologyClass(disease) },
+  { content: 'Phenotypes', getSortValue: formatPhenotypes },
+  { content: 'Contact', getSortValue: ({ contactEmail }) => contactEmail },
 ]
 
 const CasesTable = styled(Table)`
@@ -94,7 +116,7 @@ const IndividualRow = (
       <Table.Cell collapsing><StatusLabel status={interpretationStatus} /></Table.Cell>
       <Table.Cell collapsing><StatusLabel status={individual.progressStatus} /></Table.Cell>
       <Table.Cell content={formatOntologyClass(individual.disease)} />
-      <Table.Cell content={individual.phenotypes.map(formatOntologyClass).join(', ')} />
+      <Table.Cell content={formatPhenotypes(individual)} />
       <Table.Cell>
         {individual.contactEmail && <a href={`mailto:${individual.contactEmail}`}>{individual.contactEmail}</a>}
       </Table.Cell>
@@ -102,29 +124,82 @@ const IndividualRow = (
   )
 }
 
-const VlmMatchDetails = ({ vlmDetails }: { vlmDetails: VlmCase[] }) => (
-  vlmDetails.length ? (
-    <CasesTable celled compact>
-      <Table.Header fullWidth>
-        <Table.Row>
-          {HEADERS.map(header => <Table.HeaderCell key={header} content={header} />)}
-        </Table.Row>
-      </Table.Header>
-      <Table.Body>
-        {vlmDetails.map(({ id, proband, relatives }, caseIndex) => [proband, ...relatives].map(
-          (individual, i) => (
-            <IndividualRow
-              key={`${caseIndex}-${i}`}
-              caseId={id}
-              individual={individual}
-              isProband={i === 0}
-              numIndividuals={relatives.length + 1}
-            />
-          ),
-        ))}
-      </Table.Body>
-    </CasesTable>
-  ) : <Message info content="No match details returned" />
-)
+const ASCENDING = 'ascending'
+const DESCENDING = 'descending'
 
-export default React.memo(VlmMatchDetails)
+type VlmMatchDetailsProps = {
+  vlmDetails: VlmCase[]
+}
+
+type VlmMatchDetailsState = {
+  column: Column | null
+  direction: typeof ASCENDING | typeof DESCENDING
+}
+
+class VlmMatchDetails extends React.PureComponent<VlmMatchDetailsProps, VlmMatchDetailsState> {
+
+  constructor(props: VlmMatchDetailsProps) {
+    super(props)
+    this.state = { column: null, direction: ASCENDING }
+  }
+
+  handleSort = (clickedColumn: Column) => () => {
+    const { column, direction } = this.state
+    this.setState({
+      column: clickedColumn,
+      direction: column === clickedColumn && direction === ASCENDING ? DESCENDING : ASCENDING,
+    })
+  }
+
+  getSortedCases = (): VlmCase[] => {
+    const { vlmDetails } = this.props
+    const { column, direction } = this.state
+    if (!column) {
+      return vlmDetails
+    }
+    const sortedCases = vlmDetails.map(
+      vlmCase => ({ vlmCase, value: column.getSortValue(vlmCase.proband, vlmCase.id) || null }),
+    ).sort(compareObjects('value')).map(({ vlmCase }) => vlmCase)
+    return direction === DESCENDING ? sortedCases.reverse() : sortedCases
+  }
+
+  render() {
+    const { vlmDetails } = this.props
+    const { column, direction } = this.state
+    if (!vlmDetails.length) {
+      return <Message info content="No match details returned" />
+    }
+    return (
+      <CasesTable celled compact sortable>
+        <Table.Header fullWidth>
+          <Table.Row>
+            {COLUMNS.map(col => (
+              <Table.HeaderCell
+                key={col.content}
+                content={col.content}
+                sorted={column === col ? direction : undefined}
+                onClick={this.handleSort(col)}
+              />
+            ))}
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {this.getSortedCases().map(({ id, proband, relatives }, caseIndex) => [proband, ...relatives].map(
+            (individual, i) => (
+              <IndividualRow
+                key={`${caseIndex}-${i}`}
+                caseId={id}
+                individual={individual}
+                isProband={i === 0}
+                numIndividuals={relatives.length + 1}
+              />
+            ),
+          ))}
+        </Table.Body>
+      </CasesTable>
+    )
+  }
+
+}
+
+export default VlmMatchDetails

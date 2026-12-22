@@ -142,7 +142,8 @@ def _parse_detail_phenopacket(phenopacket, persons):
         'sex': subject.get('sex'),
         'affectedStatus': (persons.get(subject.get('id')) or {}).get('affected_status'),
         'phenotypes': [
-            feature.get('type') or feature for feature in phenopacket.get('phenotypic_features') or [] if feature
+            {**(feature.get('type') or feature), **({'excluded': True} if feature.get('excluded') else {})}
+            for feature in phenopacket.get('phenotypic_features') or [] if feature
         ],
         'progressStatus': interpretation.get('progress_status'),
         'disease': diagnosis.get('disease') or None,

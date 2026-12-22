@@ -168,7 +168,7 @@ test('shows VLM match details', async () => {
   expect(detailCells.map(cell => cell.prop('colSpan'))).toEqual([3, 3, 3])
   const details = detailCells[0]
   expect(details.find('TableHeaderCell').map(cell => cell.text())).toEqual([
-    'Case', 'Individual', 'Sex', 'Affected', 'Genotype', 'Variant Status', 'Case Status', 'Disease', 'Phenotypes',
+    'Case', 'Individual', 'Sex', 'Affected', 'Zygosity', 'Variant Status', 'Case Status', 'Disease', 'Phenotypes',
     'Contact',
   ])
   const rows = details.find('TableBody').find('TableRow')
@@ -185,11 +185,31 @@ test('shows VLM match details', async () => {
   ])
   expect(details.find('a').at(0).prop('href')).toBe('mailto:vlm@node1.org')
   expect(rowText(2)).toEqual([
-    '1001', 'subject_2001 (proband)', 'Female', '', '', '', 'Solved', 'Epilepsy', 'Seizure (HP:0001250)', '',
+    '1001', 'subject_2001 (proband)', 'Female', '', '', '', 'Solved', 'Epilepsy',
+    'Seizure (HP:0001250), Hypotonia (HP:0001252) (excluded)', '',
   ])
   expect(rowText(3)).toEqual(['1002', 'subject_2002 (proband)', '', '', '', 'Causative', 'Solved', '', '', ''])
   expect(detailCells[1].text()).toBe('Unable to load VLM match details from Node 2')
   expect(detailCells[2].text()).toBe('No match details returned')
+
+  // sorts by the proband and keeps relatives with their case
+  const node1 = () => wrapper.find('VlmNodeRows').at(0)
+  const sortBy = (header) => {
+    node1().find('TableHeaderCell').filterWhere(cell => cell.text() === header).simulate('click')
+    wrapper.update()
+    return node1().find('TableBody').find('TableRow').map(
+      row => row.find('TableCell').map(cell => cell.text()).find(text => /^(I_|subject_)/.test(text) && text !== 'I_0_0'),
+    )
+  }
+  const CASE_1 = ['I_0_0 (proband)', 'I_0_1']
+  const CASE_2 = 'subject_2001 (proband)'
+  const CASE_3 = 'subject_2002 (proband)'
+  expect(sortBy('Case')).toEqual([CASE_2, CASE_3, ...CASE_1])
+  expect(sortBy('Case')).toEqual([...CASE_1, CASE_3, CASE_2])
+  expect(sortBy('Disease')).toEqual([CASE_2, ...CASE_1, CASE_3])
+  expect(sortBy('Variant Status')).toEqual([...CASE_1, CASE_3, CASE_2])
+  const sortedHeaders = node1().find('TableHeaderCell').filterWhere(cell => cell.prop('sorted'))
+  expect(sortedHeaders.map(cell => [cell.text(), cell.prop('sorted')])).toEqual([['Variant Status', 'ascending']])
 
   const toggleNode = (index) => {
     wrapper.find('Icon').filterWhere(icon => icon.prop('name') === 'dropdown').at(index).simulate('click')
