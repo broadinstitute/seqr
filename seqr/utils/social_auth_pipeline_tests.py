@@ -2,7 +2,7 @@ import mock
 import responses
 
 from social_core.backends.google import GoogleOAuth2
-from seqr.utils.social_auth_pipeline import validate_anvil_registration, validate_user_exist, log_signed_in
+from seqr.utils.social_auth_pipeline import validate_anvil_registration, validate_user_exist, validate_next_redirect, log_signed_in
 from seqr.views.utils.test_utils import AuthenticationTestCase, TEST_TERRA_API_ROOT_URL, REGISTER_RESPONSE
 
 
@@ -50,6 +50,19 @@ class SocialAuthPipelineTest(AuthenticationTestCase):
         backend.strategy.session_set('next', '/foo/bar')
         r = validate_user_exist(backend, {'email': 'test_user_manager@test.com'})
         self.assertEqual(r.url, '/login/error/no_account?next=%2Ffoo%2Fbar')
+
+    def test_validate_next_redirect(self):
+        backend = GoogleOAuth2()
+        validate_next_redirect(backend)
+        self.assertIsNone(backend.strategy.session_get('next'))
+
+        backend.strategy.session_set('next', '/foo/bar')
+        validate_next_redirect(backend)
+        self.assertEqual(backend.strategy.session_get('next'), '/foo/bar')
+
+        backend.strategy.session_set('next', '//')
+        validate_next_redirect(backend)
+        self.assertIsNone(backend.strategy.session_get('next'))
 
     def test_log_signed_in(self):
         log_signed_in(GoogleOAuth2(), {'email': 'test_user_manager@test.com'}, user='test')

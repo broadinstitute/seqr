@@ -326,6 +326,22 @@
 },
 {
     "model": "seqr.varianttagtype",
+    "pk": 360000,
+    "fields": {
+        "guid": "VTT_hypomorphic",
+        "created_date": "2026-12-17T00:00:00.000Z",
+        "created_by": null,
+        "last_modified_date": null,
+        "project": null,
+        "name": "Hypomorphic",
+        "category": "Collaboration",
+        "description": "To mark a variant suspected to have a hypomorphic effect, resulting in partial loss of gene function due to reduced activity or stability of the gene product.",
+        "color": "#A5673F",
+        "order": 15.7
+    }
+},
+{
+    "model": "seqr.varianttagtype",
     "pk": 324441,
     "fields": {
         "guid": "VTT_analyst_high_priority",

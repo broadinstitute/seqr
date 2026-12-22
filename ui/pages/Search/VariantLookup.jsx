@@ -3,6 +3,7 @@ import { connect } from 'react-redux'
 import PropTypes from 'prop-types'
 import { Grid, Header, Icon, Label, Popup, Table } from 'semantic-ui-react'
 
+import { closeModal } from 'redux/utils/modalReducer'
 import { RECEIVE_DATA } from 'redux/utils/reducerUtils'
 import { navigateSavedHashedSearch } from 'redux/rootReducer'
 import { getVlmEnabled } from 'redux/selectors'
@@ -10,6 +11,7 @@ import { QueryParamsEditor } from 'shared/components/QueryParamEditor'
 import { VerticalSpacer } from 'shared/components/Spacers'
 import StateDataLoader from 'shared/components/StateDataLoader'
 import SendEmailButton from 'shared/components/buttons/SendEmailButton'
+import ConfirmWrapper from 'shared/components/form/ConfirmWrapper'
 import FormWrapper from 'shared/components/form/FormWrapper'
 import { helpLabel, validators } from 'shared/components/form/FormHelpers'
 import { BaseSemanticInput, InlineToggle, AlignedCheckboxGroup } from 'shared/components/form/Inputs'
@@ -66,6 +68,15 @@ const LOOKUP_FIELDS = [
     name: 'affectedOnly',
     label: 'Affected Only',
     labelHelp: 'Only return cases where the variant is present for at least one affected individual',
+    component: InlineToggle,
+    asFormInput: true,
+    fullHeight: true,
+    color: 'grey',
+  },
+  {
+    name: 'highQualityOnly',
+    label: 'High Quality Only',
+    labelHelp: 'Only return cases where the variant PASSed variant quality filters applied when the dataset was processed (typically VQSR or Hard Filters)',
     component: InlineToggle,
     asFormInput: true,
     fullHeight: true,
@@ -141,6 +152,34 @@ const mapContactDispatchToProps = {
 
 const ContactButton = connect(null, mapContactDispatchToProps)(SendEmailButton)
 
+const mapConfirmDispatchToProps = (dispatch, ownProps) => ({
+  onCancel: () => dispatch(closeModal(`contactEmail-${ownProps.modalId}`)),
+})
+
+const ContactConfirm = connect(null, mapConfirmDispatchToProps)(ConfirmWrapper)
+
+const CONTACT_CONFIRM = (
+  <div>
+    <Header content="Contacting a Data Owner" />
+    <p>
+      The Variant Lookup contact feature is intended for potentially relevant variant matches where additional
+      information from the data owner could help assess the potential association for rare monogenic disease.
+    </p>
+    <p>
+      Before reaching out, please review the information already available in seqr, including genotype, phenotype
+      (available as HPO terms when hovering over the genotype, if provided by the data owner), variant quality
+      metrics, in silico predictions, and allele frequency.
+    </p>
+    <p>
+      Please avoid contacting data owners about variants with benign characteristics. Use this feature thoughtfully
+      to ensure that outreach is purposeful and that the feature remains useful and sustainable for the community.
+    </p>
+    <p>
+      By proceeding, you confirm that you have reviewed the available variant-level information.
+    </p>
+  </div>
+)
+
 const liftoverGenomeVersion = genomeVersion => (
   genomeVersion === GENOME_VERSION_37 ? GENOME_VERSION_38 : GENOME_VERSION_37
 )
@@ -154,7 +193,10 @@ const LookupFamilyLayout = ({ topContent, bottomContent, hasLiftover, genomeVers
         basic
         color={hasLiftover ? 'orange' : 'green'}
       />
-      <ContactButton {...buttonProps} />
+      <ContactButton
+        formContainer={<ContactConfirm content={CONTACT_CONFIRM} buttonText="Proceed" modalId={buttonProps.modalId} />}
+        {...buttonProps}
+      />
     </Grid.Column>
     <Grid.Column width={12}>
       {children}
@@ -247,7 +289,14 @@ const BaseLookupVariant = ({ variant, familiesByContactEmail, vlmDefaultContactE
         </LookupFamilyLayout>
       ))}
       {(disabled || []).map(familyGuid => (
-        <LookupFamilyLayout key={familyGuid} defaultEmail={vlmDefaultContactEmails.disabled} disabled buttonText="Contact Opted Out">
+        <LookupFamilyLayout
+          key={familyGuid}
+          defaultEmail={vlmDefaultContactEmails.disabled}
+          disabled
+          buttonText="Contact Opted Out"
+          hasLiftover={variant.liftedFamilyGuids?.includes(familyGuid)}
+          genomeVersion={variant.genomeVersion}
+        >
           <ExternalFamily familyGuid={familyGuid} variant={variant} />
         </LookupFamilyLayout>
       ))}
@@ -380,8 +429,8 @@ const BaseVariantLookup = ({ match, formProps, onSubmit, ...props }) => (
       </Grid.Column>
     </Grid.Row>
     <Grid.Row>
-      <Grid.Column width={match.params.gene ? 1 : 5} />
-      <Grid.Column width={match.params.gene ? 14 : 6}>
+      <Grid.Column width={match.params.gene ? 1 : 4} />
+      <Grid.Column width={match.params.gene ? 14 : 8}>
         <FormWrapper
           {...formProps}
           onSubmit={onSubmit}
@@ -389,7 +438,7 @@ const BaseVariantLookup = ({ match, formProps, onSubmit, ...props }) => (
           verticalAlign="top"
         />
       </Grid.Column>
-      <Grid.Column width={match.params.gene ? 1 : 5} />
+      <Grid.Column width={match.params.gene ? 1 : 4} />
     </Grid.Row>
     {!match.params.gene && <VariantLookupResults {...props} />}
   </Grid>
