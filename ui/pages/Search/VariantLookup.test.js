@@ -183,9 +183,29 @@ test('shows VLM match details', async () => {
   expect(rowText(1)).toEqual([
     'I_0_1', 'Male', 'Unaffected', 'heterozygous', 'Unknown Status', 'Unknown Progress', '', '', 'vlm@node1.org',
   ])
-  expect(details.find('a').at(0).prop('href')).toBe('mailto:vlm@node1.org')
+  // codes link to their ontology only when the node sends a web address for it
+  expect(rows.at(0).find('a').map(link => [link.text(), link.prop('href'), link.prop('title')])).toEqual([
+    ['heterozygous', 'http://purl.obolibrary.org/obo/GENO_0000135', 'GENO:0000135, GENO ontology, version 2026-02-02'],
+    [
+      'HP:0002011', 'http://purl.obolibrary.org/obo/HP_0002011',
+      'HP:0002011, Human Phenotype Ontology, version 2026-02-16',
+    ],
+    [
+      'HP:0011675', 'http://purl.obolibrary.org/obo/HP_0011675',
+      'HP:0011675, Human Phenotype Ontology, version 2026-02-16',
+    ],
+    ['vlm@node1.org', 'mailto:vlm@node1.org', undefined],
+  ])
+  const infoText = index => mount(<div>{rows.at(index).find('Popup').prop('content')}</div>).find('ListItem').map(
+    item => item.text(),
+  )
+  expect(rows.map(row => row.find('Popup').length)).toEqual([1, 0, 1, 0])
+  expect(infoText(0)).toEqual(['Paternal ID: I_0_1'])
+  expect(infoText(2)).toEqual([
+    'Interpretation: Solved, Epilepsy', 'Variant: Causative', 'Interpretation: In Progress', 'Variant: Candidate',
+  ])
   expect(rowText(2)).toEqual([
-    '1001', 'subject_2001 (proband)', 'Female', '', '', '', 'Solved', 'Epilepsy',
+    '1001', 'subject_2001 (proband)', 'Female', '', '', '', 'SolvedIn Progress', 'Epilepsy',
     'Seizure (HP:0001250), Hypotonia (HP:0001252) (excluded)', '',
   ])
   expect(rowText(3)).toEqual(['1002', 'subject_2002 (proband)', '', '', '', 'Causative', 'Solved', '', '', ''])

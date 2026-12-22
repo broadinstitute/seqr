@@ -130,28 +130,56 @@ def _parse_detail_family(family):
         'relatives': [
             _parse_detail_phenopacket(relative, persons) for relative in family.get('relatives') or [] if relative
         ],
+        'resources': _parse_detail_resources(family),
     }
 
 
 def _parse_detail_phenopacket(phenopacket, persons):
     subject = phenopacket.get('subject') or {}
-    interpretation = (phenopacket.get('interpretations') or [{}])[0] or {}
-    diagnosis = interpretation.get('diagnosis') or {}
+    person = persons.get(subject.get('id')) or {}
     return {
         'id': subject.get('id'),
         'sex': subject.get('sex'),
-        'affectedStatus': (persons.get(subject.get('id')) or {}).get('affected_status'),
+        'affectedStatus': person.get('affected_status'),
+        'paternalId': person.get('paternal_id'),
+        'maternalId': person.get('maternal_id'),
         'phenotypes': [
             {**(feature.get('type') or feature), **({'excluded': True} if feature.get('excluded') else {})}
             for feature in phenopacket.get('phenotypic_features') or [] if feature
         ],
+        'interpretations': [
+            _parse_detail_interpretation(interpretation)
+            for interpretation in phenopacket.get('interpretations') or [] if interpretation
+        ],
+        'contactEmail': (phenopacket.get('meta_data') or {}).get('submitted_by'),
+        'resources': _parse_detail_resources(phenopacket),
+    }
+
+
+def _parse_detail_interpretation(interpretation):
+    diagnosis = interpretation.get('diagnosis') or {}
+    return {
         'progressStatus': interpretation.get('progress_status'),
         'disease': diagnosis.get('disease') or None,
-        'variants': [{
-            'interpretationStatus': variant.get('interpretation_status'),
-            'allelicState': (
-                (variant.get('call') or variant.get('variant_interpretation') or {}).get('variation_descriptor') or {}
-            ).get('allelic_state'),
-        } for variant in diagnosis.get('genomic_interpretations') or [] if variant],
-        'contactEmail': (phenopacket.get('meta_data') or {}).get('submitted_by'),
+        'variants': [
+            _parse_detail_variant(variant) for variant in diagnosis.get('genomic_interpretations') or [] if variant
+        ],
     }
+
+
+def _parse_detail_variant(variant):
+    call = variant.get('call') or variant.get('variant_interpretation') or {}
+    descriptor = call.get('variation_descriptor') or {}
+    return {
+        'interpretationStatus': variant.get('interpretation_status'),
+        'allelicState': descriptor.get('allelic_state'),
+    }
+
+
+def _parse_detail_resources(family_or_phenopacket):
+    return [{
+        'name': resource.get('name'),
+        'version': resource.get('version'),
+        'namespacePrefix': resource.get('namespace_prefix'),
+        'iriPrefix': resource.get('iri_prefix'),
+    } for resource in (family_or_phenopacket.get('meta_data') or {}).get('resources') or [] if resource]

@@ -165,7 +165,10 @@ VLM_DETAIL_PROBAND = {
             }],
         },
     }],
-    'meta_data': {'phenopacket_schema_version': '2.0', 'submitted_by': 'vlm@node1.org', 'resources': []},
+    'meta_data': {'phenopacket_schema_version': '2.0', 'submitted_by': 'vlm@node1.org', 'resources': [{
+        'id': 'hp', 'name': 'Human Phenotype Ontology', 'url': 'http://purl.obolibrary.org/obo/hp.owl',
+        'version': '2026-02-16', 'namespacePrefix': 'HP', 'iriPrefix': 'http://purl.obolibrary.org/obo/HP_',
+    }]},
 }
 VLM_DETAIL_RELATIVE = {
     'id': 'I_0_1',
@@ -184,7 +187,7 @@ VLM_DETAIL_RELATIVE = {
 }
 VLM_DETAIL_PEDIGREE = {'persons': [
     {
-        'family_id': 'F_0', 'individual_id': 'I_0_0', 'paternal_id': '0', 'maternal_id': '0', 'sex': 'FEMALE',
+        'family_id': 'F_0', 'individual_id': 'I_0_0', 'paternal_id': 'I_0_1', 'maternal_id': '0', 'sex': 'FEMALE',
         'affected_status': 'AFFECTED',
     },
     {
@@ -233,7 +236,12 @@ VLM_DETAIL_RESPONSE_2 = {
                     'id': 'interpretation_2001',
                     'progressStatus': 'SOLVED',
                     'diagnosis': {'disease': {'label': 'Epilepsy'}, 'genomicInterpretations': [
-                        {'interpretationStatus': 'CAUSATIVE', 'variantInterpretation': {'variationDescriptor': {}}},
+                        {'interpretationStatus': 'CAUSATIVE', 'variantInterpretation': {'variationDescriptor': {'id': 'v1'}}},
+                    ]},
+                }, None, {
+                    'id': 'interpretation_2001b',
+                    'progressStatus': 'IN_PROGRESS',
+                    'diagnosis': {'genomicInterpretations': [
                         {'interpretationStatus': 'CANDIDATE', 'variantInterpretation': {'variationDescriptor': {}}},
                     ]},
                 }],
@@ -272,35 +280,50 @@ VLM_DETAIL_RESPONSE_2 = {
     ]},
 }
 EXPECTED_EMPTY_VLM_INDIVIDUAL = {
-    'id': None, 'sex': None, 'affectedStatus': None, 'phenotypes': [], 'progressStatus': None, 'disease': None,
-    'variants': [], 'contactEmail': None,
+    'id': None, 'sex': None, 'affectedStatus': None, 'paternalId': None, 'maternalId': None, 'phenotypes': [],
+    'interpretations': [], 'contactEmail': None, 'resources': [],
 }
 EXPECTED_VLM_PROBAND = {
     'id': 'I_0_0',
     'sex': 'FEMALE',
     'affectedStatus': 'AFFECTED',
+    'paternalId': 'I_0_1',
+    'maternalId': '0',
     'phenotypes': [
         {'id': 'HP:0002011', 'label': 'Morphological central nervous system abnormality'},
         {'id': 'HP:0011675', 'label': 'Arrhythmia'},
     ],
-    'progressStatus': 'SOLVED',
-    'disease': {'id': 'MONDO:0044970', 'label': 'mitochondrial disease'},
-    'variants': [{
-        'interpretationStatus': 'CANDIDATE', 'allelicState': {'id': 'GENO:0000135', 'label': 'heterozygous'},
+    'interpretations': [{
+        'progressStatus': 'SOLVED',
+        'disease': {'id': 'MONDO:0044970', 'label': 'mitochondrial disease'},
+        'variants': [{
+            'interpretationStatus': 'CANDIDATE',
+            'allelicState': {'id': 'GENO:0000135', 'label': 'heterozygous'},
+        }],
     }],
     'contactEmail': 'vlm@node1.org',
+    'resources': [{
+        'name': 'Human Phenotype Ontology', 'version': '2026-02-16', 'namespacePrefix': 'HP',
+        'iriPrefix': 'http://purl.obolibrary.org/obo/HP_',
+    }],
 }
 EXPECTED_VLM_RELATIVE = {
     'id': 'I_0_1',
     'sex': 'MALE',
     'affectedStatus': 'UNAFFECTED',
+    'paternalId': '0',
+    'maternalId': '0',
     'phenotypes': [],
-    'progressStatus': 'UNKNOWN_PROGRESS',
-    'disease': None,
-    'variants': [{
-        'interpretationStatus': 'UNKNOWN_STATUS', 'allelicState': {'id': 'GENO:0000135', 'label': 'heterozygous'},
+    'interpretations': [{
+        'progressStatus': 'UNKNOWN_PROGRESS',
+        'disease': None,
+        'variants': [{
+            'interpretationStatus': 'UNKNOWN_STATUS',
+            'allelicState': {'id': 'GENO:0000135', 'label': 'heterozygous'},
+        }],
     }],
     'contactEmail': 'vlm@node1.org',
+    'resources': [],
 }
 
 
@@ -518,8 +541,14 @@ class VariantSearchAPITest(object):
         response = self.client.get(details_url)
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), {'vlmDetails': [
-            {'id': 'I_0_0', 'proband': EXPECTED_VLM_PROBAND, 'relatives': [EXPECTED_VLM_RELATIVE]},
-            {'id': 'I_0_1', 'proband': EXPECTED_VLM_RELATIVE, 'relatives': [EXPECTED_VLM_PROBAND]},
+            {
+                'id': 'I_0_0', 'proband': EXPECTED_VLM_PROBAND, 'relatives': [EXPECTED_VLM_RELATIVE],
+                'resources': [],
+            },
+            {
+                'id': 'I_0_1', 'proband': EXPECTED_VLM_RELATIVE, 'relatives': [EXPECTED_VLM_PROBAND],
+                'resources': [],
+            },
         ]})
         self.assertEqual(len(responses.calls), 2)
         self.assertEqual(responses.calls[1].request.url, node_1_details_url)
@@ -563,29 +592,37 @@ class VariantSearchAPITest(object):
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), {'vlmDetails': [
-            {'id': '1001', 'proband': {
-                'id': 'subject_2001', 'sex': 'FEMALE', 'affectedStatus': None,
+            {'id': '1001', 'resources': [], 'proband': {
+                **EXPECTED_EMPTY_VLM_INDIVIDUAL, 'id': 'subject_2001', 'sex': 'FEMALE',
                 'phenotypes': [
                     {'id': 'HP:0001250', 'label': 'Seizure'},
                     {'id': 'HP:0001252', 'label': 'Hypotonia', 'excluded': True},
                 ],
-                'progressStatus': 'SOLVED',
-                'disease': {'label': 'Epilepsy'},
-                'variants': [
-                    {'interpretationStatus': 'CAUSATIVE', 'allelicState': None},
-                    {'interpretationStatus': 'CANDIDATE', 'allelicState': None},
+                'interpretations': [
+                    {
+                        'progressStatus': 'SOLVED', 'disease': {'label': 'Epilepsy'},
+                        'variants': [{'interpretationStatus': 'CAUSATIVE', 'allelicState': None}],
+                    },
+                    {
+                        'progressStatus': 'IN_PROGRESS', 'disease': None,
+                        'variants': [{'interpretationStatus': 'CANDIDATE', 'allelicState': None}],
+                    },
                 ],
-                'contactEmail': None,
             }, 'relatives': []},
-            {'id': '1002', 'proband': {
-                'id': 'subject_2002', 'sex': None, 'affectedStatus': None, 'phenotypes': [], 'progressStatus': 'SOLVED',
-                'disease': None, 'variants': [{'interpretationStatus': 'CAUSATIVE', 'allelicState': None}],
-                'contactEmail': None,
+            {'id': '1002', 'resources': [], 'proband': {
+                **EXPECTED_EMPTY_VLM_INDIVIDUAL, 'id': 'subject_2002',
+                'interpretations': [{
+                    'progressStatus': 'SOLVED', 'disease': None,
+                    'variants': [{'interpretationStatus': 'CAUSATIVE', 'allelicState': None}],
+                }],
             }, 'relatives': []},
-            {'id': '1003', 'proband': {
+            {'id': '1003', 'resources': [], 'proband': {
                 **EXPECTED_EMPTY_VLM_INDIVIDUAL, 'id': 'subject_2003',
                 'phenotypes': [{'id': 'HP:0001250', 'label': 'Seizure'}],
-                'variants': [{'interpretationStatus': None, 'allelicState': {'id': 'GENO:0000136', 'label': 'homozygous'}}],
+                'interpretations': [{'progressStatus': None, 'disease': None, 'variants': [{
+                    'interpretationStatus': None,
+                    'allelicState': {'id': 'GENO:0000136', 'label': 'homozygous'},
+                }]}],
             }, 'relatives': [{**EXPECTED_EMPTY_VLM_INDIVIDUAL, 'sex': 'MALE'}]},
         ]})
 

@@ -253,29 +253,62 @@ const VLM_PROBAND = {
   id: 'I_0_0',
   sex: 'FEMALE',
   affectedStatus: 'AFFECTED',
+  paternalId: 'I_0_1',
+  maternalId: '0',
   phenotypes: [
     { id: 'HP:0002011', label: 'Morphological central nervous system abnormality' },
     { id: 'HP:0011675', label: 'Arrhythmia' },
   ],
-  progressStatus: 'SOLVED',
-  disease: { id: 'MONDO:0044970', label: 'mitochondrial disease' },
-  variants: [{ interpretationStatus: 'CANDIDATE', allelicState: { id: 'GENO:0000135', label: 'heterozygous' } }],
+  interpretations: [{
+    progressStatus: 'SOLVED',
+    disease: { id: 'MONDO:0044970', label: 'mitochondrial disease' },
+    variants: [{
+      interpretationStatus: 'CANDIDATE', allelicState: { id: 'GENO:0000135', label: 'heterozygous' },
+    }],
+  }],
   contactEmail: 'vlm@node1.org',
+  resources: [
+    {
+      name: 'Human Phenotype Ontology',
+      version: '2026-02-16',
+      namespacePrefix: 'HP',
+      iriPrefix: 'http://purl.obolibrary.org/obo/HP_',
+    },
+    // eslint-disable-next-line no-script-url
+    { name: 'Mondo Disease Ontology', version: null, namespacePrefix: 'MONDO', iriPrefix: 'javascript:alert(1)//' },
+  ],
 }
 
 const VLM_RELATIVE = {
   id: 'I_0_1',
   sex: 'MALE',
   affectedStatus: 'UNAFFECTED',
+  paternalId: null,
+  maternalId: null,
   phenotypes: [],
-  progressStatus: 'UNKNOWN_PROGRESS',
-  disease: null,
-  variants: [{ interpretationStatus: 'UNKNOWN_STATUS', allelicState: { id: 'GENO:0000135', label: 'heterozygous' } }],
+  interpretations: [{
+    progressStatus: 'UNKNOWN_PROGRESS',
+    disease: null,
+    variants: [{
+      interpretationStatus: 'UNKNOWN_STATUS', allelicState: { id: 'GENO:0000135', label: 'heterozygous' },
+    }],
+  }],
   contactEmail: 'vlm@node1.org',
+  resources: [],
 }
 
 export const VLM_DETAILS = [
-  { id: 'I_0_0', proband: VLM_PROBAND, relatives: [VLM_RELATIVE] },
+  {
+    id: 'I_0_0',
+    proband: VLM_PROBAND,
+    relatives: [VLM_RELATIVE],
+    resources: [{
+      name: 'GENO ontology',
+      version: '2026-02-02',
+      namespacePrefix: 'GENO',
+      iriPrefix: 'http://purl.obolibrary.org/obo/GENO_',
+    }],
+  },
   {
     id: '1001',
     proband: {
@@ -285,15 +318,23 @@ export const VLM_DETAILS = [
       phenotypes: [
         { id: 'HP:0001250', label: 'Seizure' }, { id: 'HP:0001252', label: 'Hypotonia', excluded: true },
       ],
-      progressStatus: 'SOLVED',
-      disease: { label: 'Epilepsy' },
-      variants: [
-        { interpretationStatus: 'CAUSATIVE', allelicState: null },
-        { interpretationStatus: 'CANDIDATE', allelicState: null },
+      interpretations: [
+        {
+          progressStatus: 'SOLVED',
+          disease: { label: 'Epilepsy' },
+          variants: [{ interpretationStatus: 'CAUSATIVE', allelicState: null }],
+        },
+        {
+          progressStatus: 'IN_PROGRESS',
+          disease: null,
+          variants: [{ interpretationStatus: 'CANDIDATE', allelicState: null }],
+        },
       ],
       contactEmail: null,
+      resources: [],
     },
     relatives: [],
+    resources: [],
   },
   {
     id: '1002',
@@ -302,11 +343,15 @@ export const VLM_DETAILS = [
       sex: null,
       affectedStatus: null,
       phenotypes: [],
-      progressStatus: 'SOLVED',
-      disease: null,
-      variants: [{ interpretationStatus: 'CAUSATIVE', allelicState: null }],
+      interpretations: [{
+        progressStatus: 'SOLVED',
+        disease: null,
+        variants: [{ interpretationStatus: 'CAUSATIVE', allelicState: null }],
+      }],
       contactEmail: null,
+      resources: [],
     },
     relatives: [],
+    resources: [],
   },
 ]
