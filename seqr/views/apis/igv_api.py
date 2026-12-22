@@ -2,6 +2,7 @@ from collections import defaultdict
 import json
 import re
 import requests
+from urllib.parse import unquote
 
 from django.core.exceptions import PermissionDenied
 from django.http import StreamingHttpResponse
@@ -17,6 +18,8 @@ from seqr.views.utils.permissions_utils import check_family_view_permission, ext
     login_and_policies_required, pm_or_data_manager_required, get_project_analysis_group_guids_user_can_view, user_is_data_manager, \
     user_is_pm, get_project_and_check_edit_permission, is_internal_anvil_project, project_has_anvil, \
     check_workspace_perm, CAN_VIEW
+
+from settings import IGV_LOCAL_FILE_DIR
 
 GS_STORAGE_ACCESS_CACHE_KEY = 'gs_storage_access_cache_entry'
 GS_STORAGE_URL = 'https://storage.googleapis.com'
@@ -138,6 +141,27 @@ def receive_bulk_igv_table_handler(request):
     return _process_igv_table_handler(_parse_uploaded_file, _get_valid_matched_individuals)
 
 
+def _validate_file_sources(file_paths, project, user):
+    workspace_bucket_prefix = None
+    if project_has_anvil(project) and not is_internal_anvil_project(project):
+        workspace_meta = check_workspace_perm(
+            user, CAN_VIEW, project.workspace_namespace, project.workspace_name, meta_fields=['workspace.bucketName'],
+        )
+        workspace_bucket_prefix = f"gs://{workspace_meta['workspace']['bucketName']}/"
+
+    for file_path in file_paths:
+        if '..' in unquote(file_path).split('/'):
+            raise ValueError(f'Invalid file path "{file_path}" - path traversal is not allowed')
+        if workspace_bucket_prefix:
+            if not file_path.startswith(workspace_bucket_prefix):
+                raise ValueError(f'Invalid file path "{file_path}" - AnVIL project files must be in the workspace bucket')
+        elif not is_google_bucket_file_path(file_path):
+            if not IGV_LOCAL_FILE_DIR:
+                raise ValueError(f'Invalid file path "{file_path}" - local IGV files are not configured')
+            if not file_path.startswith(f"{IGV_LOCAL_FILE_DIR.rstrip('/')}/"):
+                raise ValueError(f'Invalid file path "{file_path}" - local files must be in the configured IGV file directory')
+
+
 @login_and_policies_required
 def update_individual_igv_sample(request, individual_guid):
     individual = Individual.objects.get(guid=individual_guid)
@@ -158,6 +182,7 @@ def update_individual_igv_sample(request, individual_guid):
         if not sample_type:
             raise Exception('Invalid file extension for "{}" - valid extensions are {}'.format(
                 file_path, ', '.join([suffix for suffixes in IgvSample.SAMPLE_TYPE_FILE_EXTENSIONS.values() for suffix in suffixes])))
+        _validate_file_sources([path for path in [file_path, request_json.get('indexFilePath')] if path], project, user)
         if not does_file_exist(file_path):
             raise Exception('Error accessing "{}"'.format(file_path))
         if request_json.get('indexFilePath') and not does_file_exist(request_json['indexFilePath']):

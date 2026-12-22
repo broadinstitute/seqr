@@ -244,6 +244,7 @@ class IgvAPITest(AnvilAuthenticationTestCase):
 
 
     @responses.activate
+    @mock.patch('seqr.views.apis.igv_api.IGV_LOCAL_FILE_DIR', '/readviz')
     @mock.patch('seqr.utils.file_utils.os.path.isfile')
     def test_add_alignment_sample(self, mock_local_file_exists):
         url = reverse(update_individual_igv_sample, args=['I000001_na19675'])
@@ -261,6 +262,39 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(
             response.reason_phrase,
             'Invalid file extension for "invalid_path.txt" - valid extensions are bam, cram, bigWig, junctions.bed.gz, bed.gz')
+
+        response = self.client.post(url, content_type='application/json', data=json.dumps({
+            'filePath': '/readviz/../etc/NA19675.cram', 'indexFilePath': None,
+        }))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.reason_phrase, 'Invalid file path "/readviz/../etc/NA19675.cram" - path traversal is not allowed')
+
+        response = self.client.post(url, content_type='application/json', data=json.dumps({
+            'filePath': '/readviz-index/NA19675.cram', 'indexFilePath': None,
+        }))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.reason_phrase,
+            'Invalid file path "/readviz-index/NA19675.cram" - local files must be in the configured IGV file directory')
+
+        response = self.client.post(url, content_type='application/json', data=json.dumps({
+            'filePath': '/readviz/NA19675.cram', 'indexFilePath': '/readviz-index/NA19675.cram.crai',
+        }))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.reason_phrase,
+            'Invalid file path "/readviz-index/NA19675.cram.crai" - local files must be in the configured IGV file directory')
+
+        with mock.patch('seqr.views.apis.igv_api.IGV_LOCAL_FILE_DIR', None):
+            response = self.client.post(url, content_type='application/json', data=json.dumps({
+                'filePath': '/readviz/NA19675.cram', 'indexFilePath': None,
+            }))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.reason_phrase, 'Invalid file path "/readviz/NA19675.cram" - local IGV files are not configured')
+        mock_local_file_exists.assert_not_called()
+        self.assertEqual(len(responses.calls), 0)
 
         mock_local_file_exists.return_value = False
         response = self.client.post(url, content_type='application/json', data=json.dumps({
@@ -292,15 +326,15 @@ class IgvAPITest(AnvilAuthenticationTestCase):
 
         # Send valid request
         response = self.client.post(url, content_type='application/json', data=json.dumps({
-            'filePath': '/readviz/NA19675.new.cram', 'indexFilePath': '/readviz-index/NA19675.cram.crai',
+            'filePath': '/readviz/NA19675.new.cram', 'indexFilePath': '/readviz/index/NA19675.cram.crai',
         }))
         self.assertEqual(response.status_code, 200)
         self.assertDictEqual(response.json(), {'igvSamplesByGuid': {'S000145_na19675': {
             'projectGuid': PROJECT_GUID, 'individualGuid': 'I000001_na19675', 'sampleGuid': 'S000145_na19675',
             'familyGuid': 'F000001_1', 'filePath': '/readviz/NA19675.new.cram',
-            'indexFilePath': '/readviz-index/NA19675.cram.crai', 'sampleId': None, 'sampleType': 'alignment'}}})
+            'indexFilePath': '/readviz/index/NA19675.cram.crai', 'sampleId': None, 'sampleType': 'alignment'}}})
         mock_local_file_exists.assert_has_calls([
-            mock.call('/readviz/NA19675.new.cram'), mock.call('/readviz-index/NA19675.cram.crai'),
+            mock.call('/readviz/NA19675.new.cram'), mock.call('/readviz/index/NA19675.cram.crai'),
         ])
 
         gcnv_url = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/batch_10.dcr.bed.gz?fields=name&prettyPrint=false'
@@ -357,7 +391,43 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(response.status_code, 403)
 
         self.login_manager()
+        responses.calls.reset()
         response = self.client.post(ext_anvil_edit_url, content_type='application/json', data=json.dumps({
             'filePath': '/readviz/NA21987.cram',
+        }))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.reason_phrase,
+            'Invalid file path "/readviz/NA21987.cram" - AnVIL project files must be in the workspace bucket')
+
+        response = self.client.post(ext_anvil_edit_url, content_type='application/json', data=json.dumps({
+            'filePath': 'gs://test_bucket_other/NA21987.cram',
+        }))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.reason_phrase,
+            'Invalid file path "gs://test_bucket_other/NA21987.cram" - AnVIL project files must be in the workspace bucket')
+
+        response = self.client.post(ext_anvil_edit_url, content_type='application/json', data=json.dumps({
+            'filePath': 'gs://test_bucket/%2e%2e/readviz/NA21987.cram',
+        }))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.reason_phrase,
+            'Invalid file path "gs://test_bucket/%2e%2e/readviz/NA21987.cram" - path traversal is not allowed')
+
+        response = self.client.post(ext_anvil_edit_url, content_type='application/json', data=json.dumps({
+            'filePath': 'gs://test_bucket/NA21987.cram', 'indexFilePath': 'gs://readviz/NA21987.cram.crai',
+        }))
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.reason_phrase,
+            'Invalid file path "gs://readviz/NA21987.cram.crai" - AnVIL project files must be in the workspace bucket')
+        self.assertEqual(len(responses.calls), 0)
+
+        workspace_bucket_url = 'https://mock-storage.googleapis.com/storage/v1/b/test_bucket/o/NA21987.cram?fields=name&prettyPrint=false'
+        responses.add(responses.GET, workspace_bucket_url, json={})
+        response = self.client.post(ext_anvil_edit_url, content_type='application/json', data=json.dumps({
+            'filePath': 'gs://test_bucket/NA21987.cram',
         }))
         self.assertEqual(response.status_code, 200)

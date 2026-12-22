@@ -158,6 +158,7 @@ else:
 
 LOADING_DATASETS_DIR = os.environ.get('LOADING_DATASETS_DIR')
 PIPELINE_DATA_DIR = os.environ.get('PIPELINE_DATA_DIR')
+IGV_LOCAL_FILE_DIR = os.environ.get('IGV_LOCAL_FILE_DIR')
 
 LOGGING = {
     'version': 1,
@@ -444,6 +445,7 @@ SOCIAL_AUTH_LOGIN_REDIRECT_URL = '/'
 SOCIAL_AUTH_REDIRECT_IS_HTTPS = not DEBUG
 
 SOCIAL_AUTH_PIPELINE_BASE = (
+    'seqr.utils.social_auth_pipeline.validate_next_redirect',
     'social_core.pipeline.social_auth.social_details',
     'social_core.pipeline.social_auth.social_uid',
     'social_core.pipeline.social_auth.social_user',

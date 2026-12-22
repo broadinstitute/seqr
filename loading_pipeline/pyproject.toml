@@ -4,7 +4,7 @@ dynamic = ['version']
 requires-python = ">=3.11"
 dependencies = [
     "hail==0.2.138", # NB: when upgrading hail, manually verify the below jupyter pins
-    "luigi==3.5.2",
+    "luigi==3.6.0",
     "gnomad==0.8.0",
     "aiofiles==24.1.0",
     "pydantic==2.8.2",

@@ -1051,7 +1051,7 @@ class BaseDbnsfpMv(RefreshableMaterializedView):
 
 class DbnsfpAllMvMeta(RefreshableMaterializedViewMeta):
     source_url = 'https://storage.googleapis.com/seqr-reference-data/clickhouse/GRCh38/dbnsfp/dbNSFP5.3a_grch38.gz'
-    source_url_template = "gcs('{source_url}', 'TabSeparatedWithNames')"
+    source_url_template = "gcs('{source_url}', NOSIGN, 'TabSeparatedWithNames')"
     column_selects = {
         'variantId': "assumeNotNull(concat(`#chr`, '-', `pos(1-based)`, '-', ref, '-', alt))",
         'mut_taster': "nullIf(arrayFirst(x -> (x != '.'), splitByChar(';', assumeNotNull(`c`))), '')",
