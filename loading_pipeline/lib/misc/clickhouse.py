@@ -491,16 +491,18 @@ def get_partitions_for_projects(
     clickhouse_table: ClickHouseTable,
     project_guids: list[str],
     staging=False,
+    active_only=False,
 ):
     rows = logged_query(
-        """
+        f"""
         SELECT DISTINCT partition
         FROM system.parts
         WHERE
             database = %(database)s
             AND table = %(table)s
             AND multiSearchAny(partition, %(project_guids)s)
-        """,
+            {'AND active' if active_only else ''}
+        """,  # nosec B608
         {
             'database': STAGING_CLICKHOUSE_DATABASE
             if staging
@@ -810,16 +812,29 @@ def replace_project_partitions(
     project_guids: list[str],
 ) -> None:
     for clickhouse_table in ClickHouseTable.atomic_entries_update_project_partitioned():
+        active_partitions = get_partitions_for_projects(
+            table_name_builder,
+            clickhouse_table,
+            project_guids,
+            staging=True,
+            active_only=True,
+        )
         for partition in get_partitions_for_projects(
             table_name_builder,
             clickhouse_table,
             project_guids,
             staging=True,
         ):
+            # ClickHouse 26.6+ refuses to REPLACE from a partition with no active parts.
+            operation = (
+                f'REPLACE PARTITION %(partition)s FROM {table_name_builder.staging_dst_table(clickhouse_table)}'
+                if partition in active_partitions
+                else 'DROP PARTITION %(partition)s'
+            )
             logged_query(
                 f"""
                 ALTER TABLE {table_name_builder.dst_table(clickhouse_table)}
-                REPLACE PARTITION %(partition)s FROM {table_name_builder.staging_dst_table(clickhouse_table)}
+                {operation}
                 """,  # nosec B608
                 {'partition': partition},
             )
@@ -993,7 +1008,9 @@ def atomic_insert_entries(
             ClickHouseTable.PROJECT_GT_STATS,
         )
         ordered_mv_table = f'{base_table[:-1]}/{table_suffix}`'
-        logged_query(f'CREATE TABLE {ordered_mv_table} AS {base_table} ORDER BY key')
+        logged_query(
+            f'CREATE TABLE {ordered_mv_table} AS {base_table} ENGINE = MergeTree ORDER BY key',
+        )
         mv_overrides = {
             ClickHouseMaterializedView.PROJECT_GT_STATS_TO_GT_STATS_MV: [
                 [base_table, ordered_mv_table],
