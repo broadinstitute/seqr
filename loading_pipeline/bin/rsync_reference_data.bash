@@ -31,6 +31,8 @@ if ! [[ "$REFERENCE_DATASETS_DIR" =~ gs://* ]]; then
      echo "Skipping rsync because already successful"
      exit 0;
   fi
+  # The source bucket is public, so no Google account is needed to copy it to a local directory
+  export CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true
 else
   result=$(gcloud storage objects describe "$REFERENCE_DATASETS_DIR"/"$REFERENCE_GENOME"/_SUCCESS --no-user-output-enabled || echo 1)
   if [[ "$result" != 1 ]]; then

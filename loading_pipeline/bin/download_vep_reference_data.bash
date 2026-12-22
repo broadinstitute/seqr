@@ -9,6 +9,8 @@ if [[ -n "${REFERENCE_DATASETS_DIR:-}" && "$REFERENCE_DATASETS_DIR" == gs://* ]]
   echo "Using overridden GCS path: $REFERENCE_DATASETS_DIR"
 else
   REFERENCE_DATASETS_DIR="$DEFAULT_REFERENCE_DATASETS_DIR"
+  # The default bucket is public, so no Google account is needed to read it
+  export CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true
   echo "Using default GCS path: $REFERENCE_DATASETS_DIR"
 fi
 
