@@ -28,15 +28,20 @@ async def authenticate(request: web.Request):
     try:
         signing_key = await _get_signing_key(token)
         decoded = jwt.decode(
-            token, signing_key, algorithms=['RS256'], issuer=VLM_AUTH_API, audience=VLM_CREDENTIALS_BODY['audience'],
-            options={'require': ['azp']}, leeway=30,
+            token, signing_key, algorithms=['RS256'], issuer=VLM_AUTH_API,
+            options={'verify_aud': False, 'require': ['azp']}, leeway=30,
         )
     except jwt.InvalidTokenError as e:
         raise web.HTTPForbidden(reason=f'Invalid token: {e}')
 
     client_id = decoded['azp']
     client_info = await _get_valid_vlm_client_info(client_id)
-    logger.info(f'Received match request from {client_info.get("name", client_id)}: {request.query_string}')
+    client_name = client_info.get('name', client_id)
+    logger.info(f'Received match request from {client_name}: {request.query_string}')
+
+    audience = decoded.get('aud')
+    if VLM_CREDENTIALS_BODY['audience'] not in (audience if isinstance(audience, list) else [audience]):
+        logger.warning(f'Unexpected audience from {client_name}: {audience}')
 
 
 async def _get_signing_key(token: str):

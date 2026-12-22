@@ -1022,7 +1022,6 @@ class VlmTestCase(AioHTTPTestCase):
             (f'Bearer {jwt.encode(JWT_BODY, "a" * 32, headers={"kid": SIGNING_KEY_ID})}', 'The specified alg value is not allowed'),
             (_auth_header({k: v for k, v in JWT_BODY.items() if k != 'azp'}), 'Token is missing the "azp" claim'),
             (_auth_header({**JWT_BODY, 'iss': 'invalid_issuer'}), 'Invalid issuer'),
-            (_auth_header({**JWT_BODY, 'aud': 'invalid_audience'}), "Audience doesn't match"),
             (_auth_header({**JWT_BODY, 'exp': 1}), 'Signature has expired'),
         ]:
             async with self.client.request('GET', f'/vlm/{path}', headers={'Authorization': authorization}) as resp:
@@ -1049,7 +1048,7 @@ class VlmTestCase(AioHTTPTestCase):
 
         mocked_responses.get(
             f'https://vlm-auth.us.auth0.com/api/v2/clients/{REQUESTER_CLIENT_ID}',
-            payload={'tenant': 'vlm-auth'},
+            payload={'tenant': 'vlm-auth', 'name': 'Test Node'},
             repeat=True,
         )
         async with self.client.request('GET', f'/vlm/{path}', headers=headers) as resp:
@@ -1058,6 +1057,16 @@ class VlmTestCase(AioHTTPTestCase):
                 resp.reason,
                 'Missing required parameters: assemblyId, referenceName, start, referenceBases, alternateBases',
             )
+
+        for audience in [[JWT_BODY['aud'], 'other_audience'], f'{JWT_BODY["aud"]}clients', ['other_audience'], None]:
+            jwt_body = {k: v for k, v in {**JWT_BODY, 'aud': audience}.items() if v}
+            async with self.client.request('GET', f'/vlm/{path}', headers={'Authorization': _auth_header(jwt_body)}) as resp:
+                self.assertEqual(resp.status, 400)
+        self.assertListEqual([record.getMessage() for record in self._caplog.records if record.levelname == 'WARNING'], [
+            'Unexpected audience from Test Node: https://vlm-auth.us.auth0.com/api/v2/clients',
+            "Unexpected audience from Test Node: ['other_audience']",
+            'Unexpected audience from Test Node: None',
+        ])
 
         async with self.client.request('GET', f'/vlm/{path}?assemblyId=38&referenceName=chr7&start=143270172&referenceBases=A&alternateBases=G', headers=headers) as resp:
             self.assertEqual(resp.status, 400)
