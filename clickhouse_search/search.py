@@ -884,10 +884,10 @@ def _get_sort_key(sort, gene_metadata):
     return lambda x: tuple(expr(x[0] if isinstance(x, list) else x) for expr in [*sort_expressions, lambda x: x[XPOS_SORT_KEY]])
 
 
-def _clickhouse_variants_lookup(entries, genome_version, data_type, format_results, affected_only=False, hom_only=False):
+def _clickhouse_variants_lookup(entries, genome_version, data_type, format_results, affected_only=False, hom_only=False, high_quality_only=False):
     variants_cls = VARIANTS_CLASS_MAP[genome_version][data_type]
 
-    entries = _filter_lookup_entries(entries, affected_only, hom_only)
+    entries = _filter_lookup_entries(entries, affected_only, hom_only, high_quality_only)
     entries = entries.result_values(additional_expressions=_lookup_genotype_expressions())
     results = variants_cls.objects.subquery_join(entries)
 
@@ -910,11 +910,13 @@ def _clickhouse_variant_lookup(entries, genome_version, data_type, **kwargs):
         variant = format_clickhouse_results([variant])[0]
     return variant
 
-def _filter_lookup_entries(entries, affected_only, hom_only):
+def _filter_lookup_entries(entries, affected_only, hom_only, high_quality_only):
     if affected_only:
         entries = entries.filter(entries.any_affected_q())
     if hom_only:
         entries = entries.filter(calls__array_exists={'gt': (2,)})
+    if high_quality_only:
+        entries = entries.filter(filters__len=0)
     return entries
 
 def _lookup_genotype_expressions():
@@ -936,7 +938,7 @@ def _lookup_genotype_expressions():
         ])),
     }
 
-def clickhouse_variant_lookup(user, variant_id, sample_type, genome_version, affected_only, hom_only):
+def clickhouse_variant_lookup(user, variant_id, sample_type, genome_version, affected_only, hom_only, high_quality_only):
     data_type = entry_qs = None
     for dataset_type, entry_cls in sorted(ENTRY_CLASS_MAP[genome_version].items()):
         try:
@@ -959,9 +961,10 @@ def clickhouse_variant_lookup(user, variant_id, sample_type, genome_version, aff
 
     variant = _clickhouse_variant_lookup(
         entry_qs, genome_version, data_type, affected_only=affected_only, hom_only=hom_only,
+        high_quality_only=high_quality_only,
     )
     if variant:
-        _add_liftover_genotypes(variant, data_type, affected_only, hom_only)
+        _add_liftover_genotypes(variant, data_type, affected_only, hom_only, high_quality_only)
     else:
         lifted_genome_version = next(gv for gv in ENTRY_CLASS_MAP.keys() if gv != genome_version)
         lifted_entry_cls = ENTRY_CLASS_MAP[lifted_genome_version].get(data_type)
@@ -973,6 +976,7 @@ def clickhouse_variant_lookup(user, variant_id, sample_type, genome_version, aff
                 entry_qs = lifted_entry_cls.objects.filter_locus(raw_variant_items=lifted_id)
                 variant = _clickhouse_variant_lookup(
                     entry_qs, lifted_genome_version, data_type, affected_only=affected_only, hom_only=hom_only,
+                    high_quality_only=high_quality_only,
                 )
 
     if not variant:
@@ -997,18 +1001,19 @@ def clickhouse_variant_lookup(user, variant_id, sample_type, genome_version, aff
         entries = other_entry_class.objects.search_padded_interval(variant['chrom'], variant['pos'], padding)
         variants += list(_clickhouse_variants_lookup(
             entries, genome_version, other_sample_type, format_results, affected_only=affected_only, hom_only=hom_only,
+            high_quality_only=high_quality_only,
         ))
 
     return variants
 
 
-def _add_liftover_genotypes(variant, data_type, affected_only, hom_only):
+def _add_liftover_genotypes(variant, data_type, affected_only, hom_only, high_quality_only):
     lifted_entry_cls = ENTRY_CLASS_MAP.get(variant.get('liftedOverGenomeVersion'), {}).get(data_type)
     if not (lifted_entry_cls and variant.get('liftedOverChrom') and variant.get('liftedOverPos')):
         return
     lifted_id = f"{variant['liftedOverChrom']}-{variant['liftedOverPos']}-{variant['ref']}-{variant['alt']}"
     lifted_entries = lifted_entry_cls.objects.filter_locus(raw_variant_items=lifted_id)
-    lifted_entries = _filter_lookup_entries(lifted_entries, affected_only, hom_only)
+    lifted_entries = _filter_lookup_entries(lifted_entries, affected_only, hom_only, high_quality_only)
     gt_field, gt_expr = lifted_entry_cls.objects.genotype_expression(additional_expressions=_lookup_genotype_expressions())
     lifted_entry_data = lifted_entries.values('key').annotate(
         excludedTagFamilies=ExcludedVariantDict.dict_get_expression('key', dataset_type=data_type),

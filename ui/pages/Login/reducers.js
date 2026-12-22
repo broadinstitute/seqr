@@ -4,7 +4,8 @@ import { HttpRequestHelper } from 'shared/utils/httpRequestHelper'
 
 const redirectNext = () => {
   // Redirect to next page or home page
-  window.location.href = `${window.location.origin}${queryString.parse(window.location.search).next || ''}`
+  const { next } = queryString.parse(window.location.search)
+  window.location.href = `${window.location.origin}${/^\//.test(next) ? next : ''}`
 }
 
 // Data actions

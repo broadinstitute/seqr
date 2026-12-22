@@ -185,18 +185,28 @@ def query_single_variant_handler(request, variant_id):
 
 def _process_variants(variants, families, request, add_all_context=False, add_locus_list_detail=False, genome_version=None):
     if not variants:
-        return {'searchedVariantIds': [], 'variantsById': {}}
+        return {'searchedVariantFamilies': [], 'variantsById': {}}
 
     variants = format_clickhouse_results(variants)
-    flat_variants = _flatten_variants(variants)
-    variants_by_id = {v['variantId']: v for v in flat_variants}
+    variants_by_id = {}
+    for variant in _flatten_variants(variants):
+        existing_variant = variants_by_id.get(variant['variantId'])
+        if existing_variant:
+            variant = {
+                **variant,
+                'familyGuids': sorted({*existing_variant['familyGuids'], *variant['familyGuids']}),
+                'genotypes': {**existing_variant['genotypes'], **variant['genotypes']},
+            }
+        variants_by_id[variant['variantId']] = variant
+    flat_variants = list(variants_by_id.values())
     saved_variants = _get_saved_variant_models(flat_variants)
 
     response_json = get_variants_response(
         request, saved_variants, response_variants=flat_variants, add_all_context=add_all_context,
         add_locus_list_detail=add_locus_list_detail, genome_version=genome_version or families[0].project.genome_version)
-    response_json['searchedVariantIds'] = [
-        [v['variantId'] for v in variant] if isinstance(variant, list) else variant['variantId'] for variant in variants
+    response_json['searchedVariantFamilies'] = [
+        [[v['variantId'] for v in variant], variant[0]['familyGuids']] if isinstance(variant, list) else
+        [variant['variantId'], variant.get('familyGuids')] for variant in variants
     ]
 
     for saved_variant in response_json['savedVariantsByGuid'].values():
@@ -621,7 +631,9 @@ def _flatten_variants(variants):
 def variant_lookup_handler(request):
     variant_id = request.GET.get('variantId')
     genome_version = request.GET.get('genomeVersion') or GENOME_VERSION_GRCh38
-    bool_kwargs = {_to_snake_case(field): bool(request.GET.get(field)) for field in ['affectedOnly', 'homOnly']}
+    bool_kwargs = {
+        _to_snake_case(field): bool(request.GET.get(field)) for field in ['affectedOnly', 'homOnly', 'highQualityOnly']
+    }
     variants = _get_variants_with_cache(
         _get_lookup_cache_key, clickhouse_variant_lookup,
         request.user, variant_id, sample_type=request.GET.get('sampleType'), genome_version=genome_version, **bool_kwargs,
@@ -660,12 +672,14 @@ def variant_lookup_handler(request):
     return create_json_response(response)
 
 
-def _get_lookup_cache_key(user, variant_id, sample_type, genome_version, affected_only, hom_only):
+def _get_lookup_cache_key(user, variant_id, sample_type, genome_version, affected_only, hom_only, high_quality_only):
     cache_fields = ['variant_lookup_results', variant_id, genome_version]
     if affected_only:
         cache_fields.append('affected')
     if hom_only:
         cache_fields.append('hom')
+    if high_quality_only:
+        cache_fields.append('high_quality')
     return '__'.join(cache_fields)
 
 

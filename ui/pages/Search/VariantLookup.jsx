@@ -76,6 +76,15 @@ const LOOKUP_FIELDS = [
     fullHeight: true,
     color: 'grey',
   },
+  {
+    name: 'highQualityOnly',
+    label: 'High Quality Only',
+    labelHelp: 'Only return cases where the variant PASSed variant quality filters applied when the dataset was processed (typically VQSR or Hard Filters)',
+    component: InlineToggle,
+    asFormInput: true,
+    fullHeight: true,
+    color: 'grey',
+  },
 ]
 
 const validateAnnotations = (value, { search }) => (
@@ -513,8 +522,8 @@ const BaseVariantLookup = ({ match, formProps, onSubmit, ...props }) => (
       </Grid.Column>
     </Grid.Row>
     <Grid.Row>
-      <Grid.Column width={match.params.gene ? 1 : 5} />
-      <Grid.Column width={match.params.gene ? 14 : 6}>
+      <Grid.Column width={match.params.gene ? 1 : 4} />
+      <Grid.Column width={match.params.gene ? 14 : 8}>
         <FormWrapper
           {...formProps}
           onSubmit={onSubmit}
@@ -522,7 +531,7 @@ const BaseVariantLookup = ({ match, formProps, onSubmit, ...props }) => (
           verticalAlign="top"
         />
       </Grid.Column>
-      <Grid.Column width={match.params.gene ? 1 : 5} />
+      <Grid.Column width={match.params.gene ? 1 : 4} />
     </Grid.Row>
     {!match.params.gene && <VariantLookupResults {...props} />}
   </Grid>
