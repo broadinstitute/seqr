@@ -1,6 +1,8 @@
 # _seqr_ Changes
 
 ## dev
+* Adds `IGV_LOCAL_FILE_DIR` environment variable. Local installations must set it before adding local IGV files.
+See [documentation](deploy/READVIZ_SETUP.md) for more details.
 
 ## 12/15/26
 * Updates gene constraint metrics from gnomAD v2.1.1 to gnomAD v4.1.2, loaded by `update_all_reference_data` (REQUIRES DB MIGRATION)
