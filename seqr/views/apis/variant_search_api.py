@@ -631,7 +631,9 @@ def _flatten_variants(variants):
 def variant_lookup_handler(request):
     variant_id = request.GET.get('variantId')
     genome_version = request.GET.get('genomeVersion') or GENOME_VERSION_GRCh38
-    bool_kwargs = {_to_snake_case(field): bool(request.GET.get(field)) for field in ['affectedOnly', 'homOnly']}
+    bool_kwargs = {
+        _to_snake_case(field): bool(request.GET.get(field)) for field in ['affectedOnly', 'homOnly', 'highQualityOnly']
+    }
     variants = _get_variants_with_cache(
         _get_lookup_cache_key, clickhouse_variant_lookup,
         request.user, variant_id, sample_type=request.GET.get('sampleType'), genome_version=genome_version, **bool_kwargs,
@@ -670,12 +672,14 @@ def variant_lookup_handler(request):
     return create_json_response(response)
 
 
-def _get_lookup_cache_key(user, variant_id, sample_type, genome_version, affected_only, hom_only):
+def _get_lookup_cache_key(user, variant_id, sample_type, genome_version, affected_only, hom_only, high_quality_only):
     cache_fields = ['variant_lookup_results', variant_id, genome_version]
     if affected_only:
         cache_fields.append('affected')
     if hom_only:
         cache_fields.append('hom')
+    if high_quality_only:
+        cache_fields.append('high_quality')
     return '__'.join(cache_fields)
 
 

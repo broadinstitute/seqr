@@ -1060,7 +1060,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
                 ],
                 'I000018_na21234': {
                     'sampleId': 'NA21234', 'sampleType': 'WGS', 'familyGuid': 'F000014_14',
-                    'numAlt': 1, 'dp': 27, 'gq': 87, 'ab': 0.531, 'filters': [], 'individualGuid': 'I000018_na21234',
+                    'numAlt': 1, 'dp': 27, 'gq': 87, 'ab': 0.531, 'filters': ['VQSRTrancheSNP99.90to99.95'], 'individualGuid': 'I000018_na21234',
                 },
             },
         }
@@ -1085,7 +1085,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
                     {'ab': 1.0, 'dp': 6, 'gq': 16, 'numAlt': 2, 'filters': [], 'sampleType': 'WES'},
                     {'ab': 1.0, 'dp': 6, 'gq': 16, 'numAlt': 2, 'filters': [], 'sampleType': 'WGS'},
                 ],
-                'I0_F2_1-10439-AC-A': {'ab': 0.531, 'dp': 27, 'gq': 87, 'numAlt': 1, 'filters': [], 'sampleType': 'WGS'},
+                'I0_F2_1-10439-AC-A': {'ab': 0.531, 'dp': 27, 'gq': 87, 'numAlt': 1, 'filters': ['VQSRTrancheSNP99.90to99.95'], 'sampleType': 'WGS'},
             },
         }
         expected_individuals = {
@@ -1296,7 +1296,7 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         )
 
         # Lookup works if variant is only present on a different build
-        self._assert_expected_lookup(
+        url = self._assert_expected_lookup(
             '7-143260172-A-G', GRCH37_VARIANT, 'variant_lookup_results__7-143260172-A-G__38',
             project_guids=['R0001_1kg'], family_guids=['F000002_2'],
             individual_guids=['I000006_hg00733', 'I000005_hg00732', 'I000004_hg00731'], genesById={
@@ -1306,8 +1306,17 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         mock_liftover.assert_called_with('hg38', 'hg19')
         mock_convert_coordinate.assert_called_with('chr7', 143260172)
 
+        response = self.client.get(url + '&highQualityOnly=true')
+        self.assertEqual(response.status_code, 404)
+        self.assertDictEqual(response.json(), {'error': 'Variant not present in seqr'})
+
         del lookup_variant['liftedFamilyGuids']
         del lookup_variant['genotypes']['I000018_na21234']
+        self._assert_expected_lookup(
+            '1-10439-AC-A', lookup_variant, 'variant_lookup_results__1-10439-AC-A__38__high_quality', high_quality_only=True,
+            project_guids=['R0001_1kg', 'R0003_test'], family_guids=['F000002_2', 'F000011_11'],
+            individual_guids=[guid for guid in individual_guid_map.keys() if guid != 'I000018_na21234'],
+        )
         self._assert_expected_lookup(
             '1-439-AC-A', lookup_variant, 'variant_lookup_results__1-439-AC-A__37', genome_version='37',
             project_guids=['R0001_1kg', 'R0003_test'], family_guids=['F000002_2', 'F000011_11'],
@@ -1330,6 +1339,12 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
             individual_guids=['I000004_hg00731', 'I000005_hg00732', 'I000006_hg00733'],
         )
 
+        response = self.client.get(url.replace('M-4429-G-A', 'M-14783-T-C'))
+        self.assertEqual(response.status_code, 200)
+        response = self.client.get(url.replace('M-4429-G-A', 'M-14783-T-C') + '&highQualityOnly=true')
+        self.assertEqual(response.status_code, 404)
+        self.assertDictEqual(response.json(), {'error': 'Variant not present in seqr'})
+
         url = url.replace('M-4429-G-A', 'phase2_DEL_chr14_4640').replace('38', '37')
         response = self.client.get(url)
         self.assertEqual(response.status_code, 400)
@@ -1343,6 +1358,13 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         self._assert_expected_lookup(
             'phase2_DEL_chr14_4640', SV_VARIANT4, 'variant_lookup_results__phase2_DEL_chr14_4640__38',
             additional_variant=GCNV_VARIANT4,  sample_type='WGS', genesById=sv_genes,
+            project_guids=['R0001_1kg', 'R0004_non_analyst_project'], family_guids=['F000002_2', 'F000014_14'],
+            individual_guids=['I000004_hg00731', 'I000005_hg00732', 'I000006_hg00733', 'I000018_na21234', 'I000019_na21987', 'I000021_na21654'],
+        )
+
+        self._assert_expected_lookup(
+            'phase2_DEL_chr14_4640', SV_VARIANT4, 'variant_lookup_results__phase2_DEL_chr14_4640__38__high_quality',
+            additional_variant=GCNV_VARIANT4,  sample_type='WGS', genesById=sv_genes, high_quality_only=True,
             project_guids=['R0001_1kg', 'R0004_non_analyst_project'], family_guids=['F000002_2', 'F000014_14'],
             individual_guids=['I000004_hg00731', 'I000005_hg00732', 'I000006_hg00733', 'I000018_na21234', 'I000019_na21987', 'I000021_na21654'],
         )
@@ -1579,12 +1601,14 @@ class ClickhouseSearchTests(ClickhouseSearchTestCase):
         },
     }
 
-    def _assert_expected_lookup(self, variant_id, variant, cache_key, genome_version='38', hom_only=False, affected_only=False, project_guids=None, family_guids=None, individual_guids=None, expected_individuals=None, skip_fields=None, cached_variants=None, additional_variant=None, sample_type=None, **kwargs):
+    def _assert_expected_lookup(self, variant_id, variant, cache_key, genome_version='38', hom_only=False, affected_only=False, high_quality_only=False, project_guids=None, family_guids=None, individual_guids=None, expected_individuals=None, skip_fields=None, cached_variants=None, additional_variant=None, sample_type=None, **kwargs):
         url = f'{reverse(variant_lookup_handler)}?variantId={variant_id}&genomeVersion={genome_version}'
         if hom_only:
             url += '&homOnly=true'
         if affected_only:
             url += '&affectedOnly=true'
+        if high_quality_only:
+            url += '&highQualityOnly=true'
         if sample_type:
             url += f'&sampleType={sample_type}'
 
