@@ -159,6 +159,7 @@ else:
 
 LOADING_DATASETS_DIR = os.environ.get('LOADING_DATASETS_DIR')
 PIPELINE_DATA_DIR = os.environ.get('PIPELINE_DATA_DIR')
+IGV_LOCAL_FILE_DIR = os.environ.get('IGV_LOCAL_FILE_DIR')
 
 LOGGING = {
     'version': 1,
