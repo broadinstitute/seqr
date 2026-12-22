@@ -116,3 +116,20 @@ test('renders the genome version for opted out lookup families', async () => {
 
   expect(wrapper.find('LookupFamilyLayout').map(row => row.find('Label').first().text())).toEqual(['GRCh37', 'GRCh38'])
 })
+
+test('looks up high quality variants only', async () => {
+  const { wrapper } = await renderLookupWithOpenContactEmail()
+
+  const toggles = wrapper.find('InlineToggle')
+  expect(toggles.map(toggle => toggle.text().trim())).toEqual(
+    ['Homozygotes Only', 'Affected Only', 'High Quality Only'],
+  )
+
+  toggles.last().find('input').simulate('change', { target: { checked: true } })
+  wrapper.find('form').simulate('submit')
+  await flushAll()
+
+  expect(getLastFetchUrl()).toEqual(
+    `/api/variant_lookup?genomeVersion=37&highQualityOnly=true&variantId=${VARIANT.variantId}`,
+  )
+})
