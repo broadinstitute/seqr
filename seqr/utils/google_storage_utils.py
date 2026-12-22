@@ -1,7 +1,12 @@
+from functools import lru_cache
+import google.auth
+import google.auth.transport.requests
 import os
 
 from google.api_core.exceptions import NotFound
 from google.cloud import storage
+
+GS_READ_ONLY_SCOPE = 'https://www.googleapis.com/auth/devstorage.read_only'
 
 
 def _parse_gs_path(gs_path, no_project=False):
@@ -24,6 +29,19 @@ def is_google_bucket_file_path(file_path):
 
 def get_google_project(gs_path):
     return 'anvil-datastorage' if gs_path.startswith('gs://fc-secure') else None
+
+
+@lru_cache
+def _get_gs_read_credentials():
+    credentials, _ = google.auth.default(scopes=[GS_READ_ONLY_SCOPE])
+    return credentials
+
+
+def get_gs_read_access_token():
+    credentials = _get_gs_read_credentials()
+    if not credentials.valid:
+        credentials.refresh(google.auth.transport.requests.Request())
+    return credentials.token
 
 
 def does_gs_file_exist(file_path):

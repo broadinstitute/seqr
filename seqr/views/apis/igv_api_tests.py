@@ -1,11 +1,11 @@
 import json
 import mock
 import responses
-from datetime import datetime
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls.base import reverse
 from seqr.models import IgvSample
+from seqr.utils import google_storage_utils
 from seqr.views.apis.igv_api import fetch_igv_track, receive_igv_table_handler, update_individual_igv_sample, \
     receive_bulk_igv_table_handler
 from seqr.views.utils.test_utils import AnvilAuthenticationTestCase, STORAGE_EMULATOR_ENV
@@ -23,12 +23,11 @@ class IgvAPITest(AnvilAuthenticationTestCase):
     fixtures = ['users', 'social_auth', '1kg_project']
 
     @responses.activate
-    @mock.patch('seqr.views.utils.terra_api_utils.datetime')
-    @mock.patch('seqr.views.utils.terra_api_utils.SERVICE_ACCOUNT_CREDENTIALS')
-    def test_proxy_google_to_igv(self, mock_credentials, mock_datetime):
-        mock_datetime.now.return_value = datetime(2021, 1, 1)
-        mock_credentials.token = 'token1'  # nosec B105
-        mock_credentials.expiry = datetime(2021, 1, 1)
+    @mock.patch('google.auth.default')
+    def test_proxy_google_to_igv(self, mock_google_auth):
+        self.addCleanup(google_storage_utils._get_gs_read_credentials.cache_clear)
+        mock_credentials = mock.MagicMock(token='token1', valid=False)  # nosec B106
+        mock_google_auth.return_value = (mock_credentials, 'test-project')
 
         exists_url = 'https://mock-storage.googleapis.com/storage/v1/b/readviz/o/NA20870.cram.bam.bai?fields=name&prettyPrint=false'
         track_url = 'https://storage.googleapis.com/readviz/NA20870.cram.bai'
@@ -46,6 +45,7 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.assertEqual(responses.calls[1].request.headers.get('Authorization'), 'Bearer token1')
         self.assertIsNone(responses.calls[1].request.headers.get('x-goog-user-project'))
         self.assertListEqual([call.request.url for call in responses.calls], [exists_url, track_url])
+        mock_google_auth.assert_called_once_with(scopes=['https://www.googleapis.com/auth/devstorage.read_only'])
         mock_credentials.refresh.assert_called_once()
 
         responses.calls.reset()
@@ -64,7 +64,7 @@ class IgvAPITest(AnvilAuthenticationTestCase):
 
         mock_credentials.refresh.reset_mock()
         mock_credentials.token = 'token3'  # nosec B105
-        mock_credentials.expiry = datetime(2021, 1, 2)
+        mock_credentials.valid = True
         sample = IgvSample.objects.get(guid=OTHER_GS_SAMPLE_GUID)
         sample.file_path = sample.file_path.replace('datasets-gcnv', 'fc-secure-datasets-gcnv')
         sample.individual_id = 4
@@ -84,6 +84,7 @@ class IgvAPITest(AnvilAuthenticationTestCase):
         self.assertIsNone(responses.calls[0].request.headers.get('Range'))
         self.assertEqual(responses.calls[0].request.headers.get('Authorization'), 'Bearer token3')
         self.assertEqual(responses.calls[0].request.headers.get('x-goog-user-project'), 'anvil-datastorage')
+        mock_google_auth.assert_called_once()
         mock_credentials.refresh.assert_not_called()
         responses.calls.reset()
 
