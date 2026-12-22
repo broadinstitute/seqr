@@ -945,7 +945,9 @@
       "is_gnomad_gt_5_percent": true,
       "is_annotated_in_any_gene": false,
       "geneId_ids": [],
-      "filters": [],
+      "filters": [
+        "VQSRTrancheSNP99.90to99.95"
+      ],
       "sign": 1,
       "calls": [
         ["NA21234", 1, 87, 0.531, 27]
