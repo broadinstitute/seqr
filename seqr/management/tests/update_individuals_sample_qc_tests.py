@@ -1,11 +1,19 @@
 import json
 
 import mock
+import responses
 from django.core.management import call_command
 from django.test import TestCase
 from django.core.management.base import CommandError
+from urllib.parse import quote_plus
 
 from seqr.models import Individual
+from seqr.views.utils.test_utils import add_gs_file_download_responses, STORAGE_EMULATOR_ENV
+
+METADATA_PATH = 'v3.1/GRCh38/SNV_INDEL/runs/manual__2025-02-24/metadata.json'
+LIST_URL = f'https://mock-storage.googleapis.com/storage/v1/b/seqr-hail-search-data/o?projection=noAcl&matchGlob={quote_plus(METADATA_PATH)}&prettyPrint=false'
+EXISTS_URL = f'https://mock-storage.googleapis.com/storage/v1/b/seqr-hail-search-data/o/{quote_plus(METADATA_PATH)}?fields=name&prettyPrint=false'
+DOWNLOAD_URL = f'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-hail-search-data/o/{quote_plus(METADATA_PATH)}?alt=media'
 
 METADATA_JSON = {
     'callsets': ['1kg.vcf.gz', 'new_samples.vcf.gz'],
@@ -81,39 +89,37 @@ class UpdateIndividualsSampleQC(TestCase):
         mock_data_dir = patcher.start()
         mock_data_dir.__str__.return_value = 'gs://seqr-hail-search-data/v3.1'
         self.addCleanup(patcher.stop)
-        patcher = mock.patch('seqr.utils.file_utils.subprocess.Popen')
-        self.mock_subprocess = patcher.start()
-        self.addCleanup(patcher.stop)
-        self.mock_ls_process = mock.MagicMock()
-        self.mock_does_exist_process = mock.MagicMock()
-        self.mock_does_exist_process.wait.return_value = 0
-        self.mock_metadata_file = mock.MagicMock()
         super().setUp()
 
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
+    @responses.activate
     def test_command(self):
         # Test invalid dataset type
         with self.assertRaises(CommandError):
             call_command('update_individuals_sample_qc', 'MITO', 'GRCh38', 'manual__2025-02-24')
 
         # Test no runs
-        self.mock_ls_process.communicate.return_value = b'\n', b''
-        self.mock_subprocess.side_effect = [self.mock_ls_process]
+        responses.add(responses.GET, LIST_URL, json={})
         with self.assertRaises(CommandError):
             call_command('update_individuals_sample_qc', 'SNV_INDEL', 'GRCh38', 'manual__2025-02-24')
+        self.assertListEqual([call.request.url for call in responses.calls], [LIST_URL])
 
         # Test 'sample_qc' not in metadata
-        self.mock_ls_process.communicate.return_value = b'gs://seqr-hail-search-data/v3.1/GRCh38/SNV_INDEL/runs/manual__2025-02-24/metadata.json\n', b''
-        self.mock_metadata_file.stdout = [json.dumps({}).encode()]
-        self.mock_metadata_file.wait.return_value = 0
-        self.mock_subprocess.side_effect = [self.mock_ls_process, self.mock_does_exist_process, self.mock_metadata_file]
+        responses.replace(responses.GET, LIST_URL, json={'items': [{'name': METADATA_PATH}]})
+        responses.add(responses.GET, EXISTS_URL, json={})
+        gs_files = {METADATA_PATH: json.dumps({})}
+        add_gs_file_download_responses('seqr-hail-search-data', gs_files)
 
         with self.assertRaises(CommandError):
             call_command('update_individuals_sample_qc', 'SNV_INDEL', 'GRCh38', 'manual__2025-02-24')
 
         # Test valid case
-        self.mock_metadata_file.stdout = [json.dumps(METADATA_JSON).encode()]
-        self.mock_subprocess.side_effect = [self.mock_ls_process, self.mock_does_exist_process, self.mock_metadata_file]
+        responses.calls.reset()
+        gs_files[METADATA_PATH] = json.dumps(METADATA_JSON)
         call_command('update_individuals_sample_qc', 'SNV_INDEL', 'GRCh38', 'manual__2025-02-24')
+        self.assertListEqual(
+            [call.request.url for call in responses.calls], [LIST_URL, EXISTS_URL, DOWNLOAD_URL, DOWNLOAD_URL],
+        )
 
         # Individual model properly updated with sample qc results
         self.assertListEqual(

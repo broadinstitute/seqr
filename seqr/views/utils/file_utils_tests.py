@@ -2,6 +2,7 @@
 from io import StringIO
 import gzip
 import mock
+import responses
 
 import openpyxl as xl
 from tempfile import NamedTemporaryFile
@@ -10,7 +11,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls.base import reverse
 
 from seqr.views.utils.file_utils import save_temp_file, parse_file, load_uploaded_file, get_temp_file_path
-from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase
+from seqr.views.utils.test_utils import AuthenticationTestCase, AnvilAuthenticationTestCase, STORAGE_EMULATOR_ENV
 
 TSV_DATA = b'Family ID	Individual ID	Notes\n\
 "1"	"NA19675"	"An affected individual, additional metadata"\n\
@@ -143,28 +144,34 @@ class LocalFileUtilsTest(AuthenticationTestCase, FileUtilsTest):
 class AnvilFileUtilsTest(AnvilAuthenticationTestCase, FileUtilsTest):
     fixtures = ['users']
 
-    @mock.patch('seqr.utils.file_utils.subprocess.Popen')
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
+    @mock.patch('seqr.utils.google_storage_utils.os')
+    @mock.patch('seqr.utils.file_utils.gzip')
+    @responses.activate
     def test_temp_file_upload(self, *args, **kwargs):
-        mock_subprocess = args[0]
-        mock_subprocess.return_value.wait.return_value = 0
-        mock_subprocess.return_value.stdout.__iter__.side_effect = self._iter_gs_data
+        mock_gzip = args[0]
+        mock_gzip.open.side_effect = self._open_gs_data
+        upload_url = 'https://mock-storage.googleapis.com/upload/storage/v1/b/seqr-scratch-temp/o?uploadType=multipart'
+        responses.add(responses.POST, upload_url, json={})
+        exists_url = f'https://mock-storage.googleapis.com/storage/v1/b/seqr-scratch-temp/o/{HASH_FILE_NAME}?fields=name&prettyPrint=false'
+        responses.add(responses.GET, exists_url, json={})
+        download_url = f'https://mock-storage.googleapis.com/download/storage/v1/b/seqr-scratch-temp/o/{HASH_FILE_NAME}?alt=media'
+        responses.add(responses.GET, download_url)
+
         super().test_temp_file_upload()
-        gs_file = f'gs://seqr-scratch-temp/{HASH_FILE_NAME}'
-        mock_subprocess.assert_has_calls([
-            mock.call(f'gsutil mv {self._temp_file_path()} {gs_file}', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().wait(),
-            mock.call(f'gsutil ls {gs_file}', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().wait(),
-            mock.call(f'gsutil cat {gs_file} | gunzip -c -q - ', stdout=-1, stderr=-2, shell=True),  # nosec
-            mock.call().stdout.__iter__(),
-        ])
+
+        self.assertListEqual(
+            [call.request.url for call in responses.calls],
+            [upload_url, exists_url, download_url, exists_url, download_url] + ([upload_url] * len(ALL_TEST_DATA_TYPES))
+        )
+        mock_os = args[1]
+        mock_os.remove.assert_called_with(self._temp_file_path())
 
     @staticmethod
     def _temp_file_path():
         return get_temp_file_path(HASH_FILE_NAME, is_local=True)
 
     @classmethod
-    def _iter_gs_data(cls):
-        with gzip.open(cls._temp_file_path()) as f:
-            for line in f:
-                yield line
+    def _open_gs_data(cls, f, *args):
+        f.read() # forces API request to google storage
+        return gzip.open(cls._temp_file_path())
