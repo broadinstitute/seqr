@@ -1,5 +1,6 @@
 from aiohttp.test_utils import AioHTTPTestCase
 from aioresponses import aioresponses
+from cryptography.hazmat.primitives.asymmetric import rsa
 from datetime import datetime
 import jwt
 import logging
@@ -8,6 +9,18 @@ import pytest
 from vlm.web_app import init_web_app
 
 REQUESTER_CLIENT_ID = 'abc123'
+SIGNING_KEY_ID = 'test_key'
+SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+JWKS_URL = 'https://vlm-auth.us.auth0.com/.well-known/jwks.json'
+JWKS = {'keys': [{**jwt.algorithms.RSAAlgorithm.to_jwk(SIGNING_KEY.public_key(), as_dict=True), 'kid': SIGNING_KEY_ID}]}
+JWT_BODY = {
+    'iss': 'https://vlm-auth.us.auth0.com/',
+    'aud': 'https://vlm-auth.us.auth0.com/api/v2/',
+    'azp': REQUESTER_CLIENT_ID,
+}
+
+def _auth_header(jwt_body, key=SIGNING_KEY, key_id=SIGNING_KEY_ID):
+    return f'Bearer {jwt.encode(jwt_body, key, algorithm="RS256", headers={"kid": key_id})}'
 
 class VlmTestCase(AioHTTPTestCase):
 
@@ -853,6 +866,7 @@ class VlmTestCase(AioHTTPTestCase):
 
     async def _test_match_endpoint(self, path, mocked_responses, meta, results, only_37_results, empty_results):
 
+        mocked_responses.get(JWKS_URL, payload=JWKS, repeat=True)
         mocked_responses.post(
             'https://vlm-auth.us.auth0.com/oauth/token', payload={'access_token': 'test_token'}, repeat=True,  # nosec
         )
@@ -861,8 +875,7 @@ class VlmTestCase(AioHTTPTestCase):
             payload={'tenant': 'vlm-auth', 'name': 'Test Node'},
             repeat=True,
         )
-        jwt_body = {'iss': 'https://vlm-auth.us.auth0.com/', 'azp': REQUESTER_CLIENT_ID}
-        headers = {'Authorization': f'Bearer {jwt.encode(jwt_body, "")}'}
+        headers = {'Authorization': _auth_header({**JWT_BODY, 'iat': datetime.now().timestamp() + 10})}
 
         async with self.client.request('GET', f'/vlm/{path}?assemblyId=GRCh38&referenceName=1&start=38724419&referenceBases=T&alternateBases=G', headers=headers) as resp:
             self.assertEqual(resp.status, 200)
@@ -994,21 +1007,28 @@ class VlmTestCase(AioHTTPTestCase):
             self.assertEqual(resp.status, 403)
             self.assertEqual(resp.reason, 'Invalid token: Not enough segments')
 
-        jwt_body = {'iss': 'invalid_issuer'}
-        headers['Authorization'] = f'Bearer {jwt.encode(jwt_body, "")}'
+        headers['Authorization'] = _auth_header(JWT_BODY)
+        mocked_responses.get(JWKS_URL, status=500)
         async with self.client.request('GET', f'/vlm/{path}', headers=headers) as resp:
             self.assertEqual(resp.status, 403)
-            self.assertEqual(resp.reason, 'Invalid token: Token is missing the "azp" claim')
+            self.assertEqual(resp.reason, 'Signing Key Error')
+        self.assertEqual(self._caplog.messages[-3], 'Signing Key Error: 500 - Internal Server Error')
 
-        jwt_body['azp'] = REQUESTER_CLIENT_ID
-        headers['Authorization'] = f'Bearer {jwt.encode(jwt_body, "")}'
-        async with self.client.request('GET', f'/vlm/{path}', headers=headers) as resp:
-            self.assertEqual(resp.status, 403)
-            self.assertEqual(resp.reason, 'Invalid token: Invalid issuer')
+        mocked_responses.get(JWKS_URL, payload=JWKS, repeat=True)
+        other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        for authorization, error in [
+            (_auth_header(JWT_BODY, key=other_key), 'Signature verification failed'),
+            (_auth_header(JWT_BODY, key_id='other_key'), 'Unknown signing key'),
+            (f'Bearer {jwt.encode(JWT_BODY, "a" * 32, headers={"kid": SIGNING_KEY_ID})}', 'The specified alg value is not allowed'),
+            (_auth_header({k: v for k, v in JWT_BODY.items() if k != 'azp'}), 'Token is missing the "azp" claim'),
+            (_auth_header({**JWT_BODY, 'iss': 'invalid_issuer'}), 'Invalid issuer'),
+            (_auth_header({**JWT_BODY, 'exp': 1}), 'Signature has expired'),
+        ]:
+            async with self.client.request('GET', f'/vlm/{path}', headers={'Authorization': authorization}) as resp:
+                self.assertEqual(resp.status, 403)
+                self.assertEqual(resp.reason, f'Invalid token: {error}')
 
         mocked_responses.post('https://vlm-auth.us.auth0.com/oauth/token', status=400, payload={'error': 'invalid_request'})
-        jwt_body['iss'] = 'https://vlm-auth.us.auth0.com/'
-        headers['Authorization'] = f'Bearer {jwt.encode(jwt_body, "")}'
         async with self.client.request('GET', f'/vlm/{path}', headers=headers) as resp:
             self.assertEqual(resp.status, 403)
             self.assertEqual(resp.reason, 'Credential Check Error')
@@ -1020,9 +1040,15 @@ class VlmTestCase(AioHTTPTestCase):
             self.assertEqual(resp.reason, 'Invalid Client ID abc123')
         self.assertEqual(self._caplog.messages[-3], "Invalid Client ID abc123: 404 - Not Found")
 
+        mocked_responses.get('https://vlm-auth.us.auth0.com/api/v2/clients/abc%2F123', status=404)
+        slash_headers = {'Authorization': _auth_header({**JWT_BODY, 'azp': 'abc/123'})}
+        async with self.client.request('GET', f'/vlm/{path}', headers=slash_headers) as resp:
+            self.assertEqual(resp.status, 403)
+            self.assertEqual(resp.reason, 'Invalid Client ID abc/123')
+
         mocked_responses.get(
             f'https://vlm-auth.us.auth0.com/api/v2/clients/{REQUESTER_CLIENT_ID}',
-            payload={'tenant': 'vlm-auth'},
+            payload={'tenant': 'vlm-auth', 'name': 'Test Node'},
             repeat=True,
         )
         async with self.client.request('GET', f'/vlm/{path}', headers=headers) as resp:
@@ -1031,6 +1057,16 @@ class VlmTestCase(AioHTTPTestCase):
                 resp.reason,
                 'Missing required parameters: assemblyId, referenceName, start, referenceBases, alternateBases',
             )
+
+        for audience in [[JWT_BODY['aud'], 'other_audience'], f'{JWT_BODY["aud"]}clients', ['other_audience'], None]:
+            jwt_body = {k: v for k, v in {**JWT_BODY, 'aud': audience}.items() if v}
+            async with self.client.request('GET', f'/vlm/{path}', headers={'Authorization': _auth_header(jwt_body)}) as resp:
+                self.assertEqual(resp.status, 400)
+        self.assertListEqual([record.getMessage() for record in self._caplog.records if record.levelname == 'WARNING'], [
+            'Unexpected audience from Test Node: https://vlm-auth.us.auth0.com/api/v2/clients',
+            "Unexpected audience from Test Node: ['other_audience']",
+            'Unexpected audience from Test Node: None',
+        ])
 
         async with self.client.request('GET', f'/vlm/{path}?assemblyId=38&referenceName=chr7&start=143270172&referenceBases=A&alternateBases=G', headers=headers) as resp:
             self.assertEqual(resp.status, 400)
