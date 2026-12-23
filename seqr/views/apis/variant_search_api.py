@@ -32,7 +32,7 @@ from seqr.views.utils.permissions_utils import check_family_view_permission, get
     login_and_policies_required, check_user_created_object_permissions, check_families_view_permission, user_is_analyst
 from seqr.views.utils.project_context_utils import get_project_analysis_groups, get_project_locus_lists
 from seqr.views.utils.variant_utils import get_variants_response, variant_dataset_type
-from seqr.views.utils.vlm_utils import vlm_lookup
+from seqr.views.utils.vlm_utils import vlm_lookup, vlm_lookup_detail
 
 logger = SeqrLogger(__name__)
 
@@ -768,6 +768,17 @@ def _parse_hpo_terms(all_feature_ids, individuals):
 
 @login_and_policies_required
 def vlm_lookup_handler(request):
+    parsed_variant_id, kwargs = _parse_vlm_lookup_request(request)
+    return create_json_response({'vlmMatches': vlm_lookup(request.user, *parsed_variant_id, **kwargs)})
+
+
+@login_and_policies_required
+def vlm_lookup_detail_handler(request, node):
+    parsed_variant_id, kwargs = _parse_vlm_lookup_request(request)
+    return create_json_response({'vlmDetails': vlm_lookup_detail(request.user, node, *parsed_variant_id, **kwargs)})
+
+
+def _parse_vlm_lookup_request(request):
     kwargs = {_to_snake_case(k): v for k, v in request.GET.items()}
     variant_id = kwargs.pop('variant_id')
     parsed_variant_id = parse_variant_id(variant_id)
@@ -779,7 +790,7 @@ def vlm_lookup_handler(request):
     if any(len(allele) > 1 for allele in parsed_variant_id[2:]):
         raise InvalidSearchException('VLM lookup is not supported for InDels')
 
-    return create_json_response({'vlmMatches': vlm_lookup(request.user, *parsed_variant_id, **kwargs)})
+    return parsed_variant_id, kwargs
 
 def search_results_redirect(request):
     return redirect(request.get_full_path().replace('/report/custom_search', '/variant_search/results'), permanent=True)

@@ -1,7 +1,8 @@
 import React from 'react'
 import { connect } from 'react-redux'
 import PropTypes from 'prop-types'
-import { Grid, Header, Icon, Label, Popup, Table } from 'semantic-ui-react'
+import styled from 'styled-components'
+import { Grid, Header, Icon, Label, Loader, Message, Popup, Table } from 'semantic-ui-react'
 
 import { closeModal } from 'redux/utils/modalReducer'
 import { RECEIVE_DATA } from 'redux/utils/reducerUtils'
@@ -34,7 +35,9 @@ import {
   VEP_GROUP_SYNONYMOUS,
   VEP_GROUP_EXTENDED_SPLICE_SITE,
 } from 'shared/utils/constants'
+import { HttpRequestHelper } from 'shared/utils/httpRequestHelper'
 import { snakecaseToTitlecase } from 'shared/utils/stringUtils'
+import VlmMatchDetails from './components/VlmMatchDetails'
 import { sendVlmContactEmail } from './reducers'
 import { getVlmDefaultContactEmails, getVlmFamiliesByContactEmail, getSearchedVariantsIsLoading } from './selectors'
 
@@ -125,25 +128,114 @@ const INITIAL_GENE_LOOKUP_VALUES = {
   search: { freqs: GENE_SEARCH_FREQUENCIES },
 }
 
-const VlmDisplay = ({ vlmMatches }) => (
-  <Table basic collapsing definition>
-    {Object.entries(vlmMatches || {}).map(
-      ([nodeId, nodeResults]) => Object.entries(nodeResults).map(([id, { url, counts }], i) => (
+const passThroughResponse = response => response
+
+const VlmDetailsCell = styled(Table.Cell)`
+  &&& {
+    background: #f8fcff;
+    padding-left: 40px;
+  }
+`
+
+const VlmDetailsStatus = ({ vlmDetails, loading, error }) => {
+  if (loading) {
+    return <Loader active inline size="tiny" />
+  }
+  if (error) {
+    return <Label size="small" color="red" content="Failed" />
+  }
+  if (!vlmDetails) {
+    return 'Not loaded'
+  }
+  return vlmDetails.length ?
+    <Label size="small" color="green" content={`${vlmDetails.length} case${vlmDetails.length === 1 ? '' : 's'}`} /> :
+    <Label size="small" color="grey" content="No cases" />
+}
+
+VlmDetailsStatus.propTypes = {
+  vlmDetails: PropTypes.arrayOf(PropTypes.object),
+  loading: PropTypes.bool,
+  error: PropTypes.string,
+}
+
+class VlmNodeRows extends React.PureComponent {
+
+  static propTypes = {
+    nodeId: PropTypes.string,
+    nodeResults: PropTypes.object,
+    query: PropTypes.object,
+  }
+
+  state = { showDetails: false, loading: false, error: null, vlmDetails: null }
+
+  toggleDetails = () => {
+    const { showDetails, loading, vlmDetails } = this.state
+    this.setState({ showDetails: !showDetails })
+    if (!showDetails && !loading && !vlmDetails) {
+      this.loadDetails()
+    }
+  }
+
+  loadDetails = () => {
+    const { nodeId, query } = this.props
+    this.setState({ loading: true, error: null })
+    new HttpRequestHelper(`/api/vlm_lookup/${encodeURIComponent(nodeId)}/details`,
+      ({ vlmDetails }) => this.setState({ loading: false, vlmDetails }),
+      e => this.setState({ loading: false, error: e.message })).get(query)
+  }
+
+  render() {
+    const { nodeId, nodeResults } = this.props
+    const { showDetails, loading, error, vlmDetails } = this.state
+    const results = Object.entries(nodeResults)
+    return [
+      ...results.map(([id, { url, counts }], i) => (
         <Table.Row key={id}>
-          <Table.Cell content={i === 0 ? nodeId : null} />
-          <Table.Cell content={`${id} Hom=${counts.Homozygous} Het=${counts.Heterozygous}`}>
+          {i === 0 && (
+            <Table.Cell collapsing rowSpan={results.length}>
+              <Icon name="dropdown" link rotated={showDetails ? undefined : 'counterclockwise'} onClick={this.toggleDetails} />
+              {nodeId}
+            </Table.Cell>
+          )}
+          <Table.Cell className="ignored">
             <a target="_blank" href={url} rel="noreferrer"><b>{id}</b></a>
             {counts.Homozygous >= 0 && ` Hom=${counts.Homozygous}`}
             {counts.Heterozygous >= 0 && ` Het=${counts.Heterozygous}`}
           </Table.Cell>
+          {i === 0 && (
+            <Table.Cell collapsing rowSpan={results.length}>
+              <VlmDetailsStatus vlmDetails={vlmDetails} loading={loading} error={error} />
+            </Table.Cell>
+          )}
         </Table.Row>
       )),
-    )}
+      showDetails && (
+        <Table.Row key={`${nodeId}-details`}>
+          <VlmDetailsCell colSpan={3} className="ignored">
+            {loading && <Loader active inline content="Loading" />}
+            {error && <Message error content={error} />}
+            {vlmDetails && <VlmMatchDetails vlmDetails={vlmDetails} />}
+          </VlmDetailsCell>
+        </Table.Row>
+      ),
+    ]
+  }
+
+}
+
+const VlmDisplay = ({ vlmMatches, query }) => (
+  <Table definition>
+    <Table.Body>
+      {Object.entries(vlmMatches || {}).map(([nodeId, nodeResults]) => (
+        <VlmNodeRows key={nodeId} nodeId={nodeId} nodeResults={nodeResults} query={query} />
+      ))}
+    </Table.Body>
   </Table>
 )
 
 VlmDisplay.propTypes = {
   vlmMatches: PropTypes.object,
+  query: PropTypes.object,
 }
 
 const mapContactDispatchToProps = {
@@ -333,22 +425,23 @@ const onQueryParamSubmit = (updateQueryParams, data) => {
   return Promise.resolve()
 }
 
-const passThroughResponse = response => response
+const VlmColumn = styled(Grid.Column)`
+  max-width: 1400px;
+  overflow-x: auto;
+`
 
 const BaseVariantLookupResults = ({ queryParams, receiveData, vlmEnabled }) => ([
   ...(vlmEnabled ? [(
     <Grid.Row key="vlm">
-      <Grid.Column width={6} textAlign="right" verticalAlign="middle">
-        <Header size="large" content="External Variant-Level Matching (VLM)" />
-      </Grid.Column>
-      <Grid.Column width={10}>
+      <VlmColumn width={16}>
+        <Header size="large" textAlign="center" content="External Variant-Level Matching (VLM)" />
         <StateDataLoader
           url={queryParams.variantId && '/api/vlm_lookup'}
           query={queryParams}
           parseResponse={passThroughResponse}
           childComponent={VlmDisplay}
         />
-      </Grid.Column>
+      </VlmColumn>
     </Grid.Row>
   ), (
     <Grid.Row key="internal_header">
