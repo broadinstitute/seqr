@@ -9,6 +9,8 @@ if [[ -n "${REFERENCE_DATASETS_DIR:-}" && "$REFERENCE_DATASETS_DIR" == gs://* ]]
   echo "Using overridden GCS path: $REFERENCE_DATASETS_DIR"
 else
   REFERENCE_DATASETS_DIR="$DEFAULT_REFERENCE_DATASETS_DIR"
+  # The default bucket is public, so no Google account is needed to read it
+  export CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true
   echo "Using default GCS path: $REFERENCE_DATASETS_DIR"
 fi
 
@@ -61,10 +63,10 @@ rm -rf "${VEP_REFERENCE_DATASETS_DIR:?}"/"${REFERENCE_GENOME:?}"/*;
 for vep_reference_data_file in "${VEP_REFERENCE_DATA_FILES[@]}"; do
     if  [[ $vep_reference_data_file == *.tar.gz ]]; then
         echo "Downloading and extracting" "$vep_reference_data_file";
-        gsutil cat "$vep_reference_data_file" | tar -xzf - -C "$VEP_REFERENCE_DATASETS_DIR"/"$REFERENCE_GENOME"/ &
+        gcloud storage cat "$vep_reference_data_file" | tar -xzf - -C "$VEP_REFERENCE_DATASETS_DIR"/"$REFERENCE_GENOME"/ &
     else
         echo "Downloading" "$vep_reference_data_file";
-        gsutil cp "$vep_reference_data_file" "$VEP_REFERENCE_DATASETS_DIR"/"$REFERENCE_GENOME"/ &
+        gcloud storage cp "$vep_reference_data_file" "$VEP_REFERENCE_DATASETS_DIR"/"$REFERENCE_GENOME"/ &
     fi
 done;
 wait

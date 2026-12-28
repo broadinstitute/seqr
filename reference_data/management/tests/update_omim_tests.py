@@ -1,12 +1,15 @@
 import mock
 
 import json
+import os
 import re
+import responses
 
 from django.core.management.base import CommandError
 
 from reference_data.management.tests.test_utils import ReferenceDataCommandTestCase
 from reference_data.models import Omim, GeneInfo
+from seqr.views.utils.test_utils import get_gs_upload_name, STORAGE_EMULATOR_ENV
 
 OMIM_DATA = [
     '# Copyright (c) 1966-2020 Johns Hopkins University. Use of this file adheres to the terms specified at https://omim.org/help/agreement.\n',
@@ -71,26 +74,37 @@ class UpdateOmimTest(ReferenceDataCommandTestCase):
                 }),
             ])
 
+    def _run_command(self, *args, **kwargs):
+        self.mock_upload = responses.add(
+            responses.POST,
+            'https://mock-storage.googleapis.com/upload/storage/v1/b/seqr-reference-data/o?uploadType=multipart',
+            json={},
+        )
+        super()._run_command(*args, **kwargs)
+
+    @mock.patch.dict('os.environ', STORAGE_EMULATOR_ENV)
+    @mock.patch('google.cloud.storage.blob.open', lambda filename, mode: open(os.devnull, mode))
     @mock.patch('seqr.views.utils.export_utils.open')
     @mock.patch('seqr.views.utils.export_utils.TemporaryDirectory')
-    @mock.patch('seqr.utils.file_utils.subprocess.Popen')
-    def test_update_omim_command(self, mock_subprocess, mock_temp_dir, mock_open):
-        mock_subprocess.return_value.wait.return_value = 0
+    @mock.patch('seqr.utils.google_storage_utils.os')
+    def test_update_omim_command(self, mock_os, mock_temp_dir, mock_open):
         mock_temp_dir.return_value.__enter__.return_value = '/mock/tmp'
 
-        self._test_update_omim_command(
-            command_args=['--omim-key=test_key'],
-            additional_logs=[(3, '==> gsutil mv /mock/tmp/* gs://seqr-reference-data/omim/', None)],
-        )
+        self._test_update_omim_command(command_args=['--omim-key=test_key'])
 
-        mock_subprocess.assert_called_with('gsutil mv /mock/tmp/* gs://seqr-reference-data/omim/', stdout=-1, stderr=-2, shell=True)  # nosec
+        self.assertEqual(self.mock_upload.call_count, 1)
+        self.assertEqual(
+            get_gs_upload_name(self.mock_upload.calls[0].request),
+            'omim/parsed_omim_records__latest.txt',
+        )
+        mock_os.remove.assert_called_with('/mock/tmp/parsed_omim_records__latest.txt')
         mock_open.assert_called_with('/mock/tmp/parsed_omim_records__latest.txt', 'w')
         self.assertEqual(mock_open.return_value.__enter__.return_value.write.call_args.args[0], CACHED_OMIM_DATA)
 
-    def _test_update_omim_command(self, additional_logs=None, **kwargs):
+    def _test_update_omim_command(self, **kwargs):
         self._test_update_command(
             'Omim', LAST_MODIFIED, existing_records=3, created_records=4, skipped_records=0,
-            additional_logs=[(7, 'Reloading dictionary seqrdb_omim', None), *(additional_logs or [])],
+            additional_logs=[(7, 'Reloading dictionary seqrdb_omim', None)],
             head_response=HEAD_RESPONSE, **kwargs,
         )
         self._assert_has_expected_omim_records()
